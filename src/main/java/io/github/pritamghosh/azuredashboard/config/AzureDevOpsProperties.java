@@ -11,11 +11,9 @@ import java.util.List;
 /**
  * Binds configuration properties prefixed with "azure.devops".
  *
- * Safe values live in application.yml (committed to source control).
+ * <p>Safe values live in application.yml (committed to source control).
  * The real PAT, organization, project and repository-groups are set in
  * application-local.yml which is listed in .gitignore and NEVER committed.
- *
- * Activate local config with: -Dspring.profiles.active=local
  */
 @Data
 @ConfigurationProperties(prefix = "azure.devops")
@@ -55,7 +53,7 @@ public class AzureDevOpsProperties {
      * Repositories are matched by prefix to a named group.
      * Unmatched repositories appear in an "Other" catch-all group.
      *
-     * Example (application-local.yml):
+     * <p>Example (application-local.yml):
      *   azure.devops.repository-groups:
      *     - name: "Borders Platform"
      *       prefixes: ["borders-", "brd-"]

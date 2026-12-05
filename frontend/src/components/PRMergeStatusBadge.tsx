@@ -28,6 +28,7 @@ import { fetchPolicyEvaluations, fetchWorkItems } from '../api/pullRequestApi';
 interface PRMergeStatusBadgeProps {
   mergeInfo: MergeInfo;
   prId: number;
+  targetBranch?: string | null;
   showStatusIcon?: boolean;
   isCompleted?: boolean;
   preloadedPolicies?: PolicyEvaluation[] | null;
@@ -61,7 +62,7 @@ interface PRMergeStatusBadgeProps {
  * and skips lazy-fetching — the status icon is therefore accurate on first render.
  */
 const PRMergeStatusBadge: React.FC<PRMergeStatusBadgeProps> = ({
-  mergeInfo, prId,
+  mergeInfo, prId, targetBranch,
   showStatusIcon = true,
   isCompleted = false,
   preloadedPolicies, preloadedWorkItems,
@@ -166,7 +167,6 @@ const PRMergeStatusBadge: React.FC<PRMergeStatusBadgeProps> = ({
         <Box
           sx={{
             px: 2, py: 1.5,
-            bgcolor: isCompleted || effectiveMergeInfo.readyToMerge ? 'success.50' : 'grey.100',
             display: 'flex', alignItems: 'center', justifyContent: 'space-between',
           }}
         >
@@ -212,7 +212,7 @@ const PRMergeStatusBadge: React.FC<PRMergeStatusBadgeProps> = ({
           )}
 
           {/* My Vote */}
-          {effectiveMergeInfo.myVote && (
+          {!isCompleted && effectiveMergeInfo.myVote && (
             <>
               <SectionLabel>My Vote</SectionLabel>
               <Box display="flex" alignItems="center" gap={1} mt={0.5}>
@@ -332,22 +332,29 @@ const PRMergeStatusBadge: React.FC<PRMergeStatusBadgeProps> = ({
 
           <Divider sx={{ my: 1 }} />
 
-          {/* Auto-complete */}
-          <SectionLabel>Auto-Complete</SectionLabel>
-          {mergeInfo.autoCompleteSetBy ? (
-            <Box mt={0.5}>
-              <Row label="Enabled by"    value={effectiveMergeInfo.autoCompleteSetBy!} />
-              <Row label="Strategy"      value={formatMergeStrategy(effectiveMergeInfo.autoCompleteMergeStrategy)} />
-              <Row label="Delete branch" value={effectiveMergeInfo.autoCompleteDeleteSourceBranch ? 'Yes' : 'No'} />
-              <Row
-                label="Close work items"
-                value={effectiveMergeInfo.autoCompleteTransitionWorkItems ? 'Yes — auto-close on merge' : 'No'}
-                valueColor={effectiveMergeInfo.autoCompleteTransitionWorkItems ? '#2e7d32' : undefined}
-              />
-            </Box>
-          ) : (
-            <Typography variant="body2" color="text.disabled" mt={0.5}>Not configured</Typography>
+          {!isCompleted && (
+            <>
+              {/* Auto-complete */}
+              <SectionLabel>Auto-Complete</SectionLabel>
+              {mergeInfo.autoCompleteSetBy ? (
+                <Box mt={0.5}>
+                  <Row label="Enabled by"    value={effectiveMergeInfo.autoCompleteSetBy!} />
+                  <Row label="Strategy"      value={formatMergeStrategy(effectiveMergeInfo.autoCompleteMergeStrategy)} />
+                  <Row label="Delete branch" value={effectiveMergeInfo.autoCompleteDeleteSourceBranch ? 'Yes' : 'No'} />
+                  <Row
+                    label="Close work items"
+                    value={effectiveMergeInfo.autoCompleteTransitionWorkItems ? 'Yes — auto-close on merge' : 'No'}
+                    valueColor={effectiveMergeInfo.autoCompleteTransitionWorkItems ? '#2e7d32' : undefined}
+                  />
+                </Box>
+              ) : (
+                <Typography variant="body2" color="text.disabled" mt={0.5}>Not configured</Typography>
+              )}
+            </>
           )}
+
+          {!isCompleted && <Divider sx={{ my: 1 }} />}
+          <Row label="Target branch" value={targetBranch || 'Unknown'} />
         </Box>
       </Popover>
     </>

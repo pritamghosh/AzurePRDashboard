@@ -15,12 +15,13 @@ import type { DashboardSummary } from '../types/PullRequest';
 interface SummaryCardsProps {
   summary: DashboardSummary | null;
   loading: boolean;
+  showCompleted?: boolean;
 }
 
 /**
  * Displays active, completed, and review counts plus the last refresh time.
  */
-const SummaryCards: React.FC<SummaryCardsProps> = ({ summary, loading }) => {
+const SummaryCards: React.FC<SummaryCardsProps> = ({ summary, loading, showCompleted = true }) => {
   const lastRefreshed = summary?.lastRefreshed
     ? new Date(summary.lastRefreshed).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
     : '—';
@@ -34,7 +35,7 @@ const SummaryCards: React.FC<SummaryCardsProps> = ({ summary, loading }) => {
   return (
     <Grid container spacing={3} sx={{ mb: 4 }} alignItems="stretch">
       {/* My Active Pull Requests */}
-      <Grid item xs={12} sm={6} md={3} sx={{ display: 'flex' }}>
+      <Grid item xs={12} sm={6} md={showCompleted ? 3 : 4} sx={{ display: 'flex' }}>
         <Card elevation={3} sx={{ width: '100%' }}>
           <CardContent>
             <Box display="flex" alignItems="center" gap={1} mb={1}>
@@ -54,7 +55,7 @@ const SummaryCards: React.FC<SummaryCardsProps> = ({ summary, loading }) => {
       </Grid>
 
       {/* Awaiting Review */}
-      <Grid item xs={12} sm={6} md={3} sx={{ display: 'flex' }}>
+      <Grid item xs={12} sm={6} md={showCompleted ? 3 : 4} sx={{ display: 'flex' }}>
         <Card elevation={3} sx={{ width: '100%' }}>
           <CardContent>
             <Box display="flex" alignItems="center" gap={1} mb={1}>
@@ -74,27 +75,29 @@ const SummaryCards: React.FC<SummaryCardsProps> = ({ summary, loading }) => {
       </Grid>
 
       {/* My Completed Pull Requests */}
-      <Grid item xs={12} sm={6} md={3} sx={{ display: 'flex' }}>
-        <Card elevation={3} sx={{ width: '100%' }}>
-          <CardContent>
-            <Box display="flex" alignItems="center" gap={1} mb={1}>
-              <TaskAltIcon color="success" />
-              <Typography variant="subtitle2" color="text.secondary">
-                My Completed Pull Requests
+      {showCompleted && (
+        <Grid item xs={12} sm={6} md={3} sx={{ display: 'flex' }}>
+          <Card elevation={3} sx={{ width: '100%' }}>
+            <CardContent>
+              <Box display="flex" alignItems="center" gap={1} mb={1}>
+                <TaskAltIcon color="success" />
+                <Typography variant="subtitle2" color="text.secondary">
+                  My Completed Pull Requests
+                </Typography>
+              </Box>
+              <Typography variant="h3" fontWeight={700} color="success.main">
+                {loading ? '…' : (summary?.myCompletedCount ?? 0)}
               </Typography>
-            </Box>
-            <Typography variant="h3" fontWeight={700} color="success.main">
-              {loading ? '…' : (summary?.myCompletedCount ?? 0)}
-            </Typography>
-            <Typography variant="body2" color="text.secondary" mt={0.5}>
-              {loading ? '' : `Closed since ${completedSince}`}
-            </Typography>
-          </CardContent>
-        </Card>
-      </Grid>
+              <Typography variant="body2" color="text.secondary" mt={0.5}>
+                {loading ? '' : `Closed since ${completedSince}`}
+              </Typography>
+            </CardContent>
+          </Card>
+        </Grid>
+      )}
 
       {/* Last Refreshed */}
-      <Grid item xs={12} sm={6} md={3} sx={{ display: 'flex' }}>
+      <Grid item xs={12} sm={6} md={showCompleted ? 3 : 4} sx={{ display: 'flex' }}>
         <Card elevation={3} sx={{ width: '100%' }}>
           <CardContent>
             <Box display="flex" alignItems="center" gap={1} mb={1}>

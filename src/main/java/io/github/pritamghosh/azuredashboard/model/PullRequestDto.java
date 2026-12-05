@@ -14,6 +14,7 @@ public class PullRequestDto {
     private int id;
     private String title;
     private String repositoryName;
+    private String targetBranch;
     private String status;
     private String createdDate;
     private String completedDate;
@@ -59,10 +60,19 @@ public class PullRequestDto {
                                     String createdDate, String author, String url,
                                     String reviewerType, String group, MergeInfo mergeInfo,
                                     String completedDate) {
+        return of(id, title, repositoryName, status, createdDate, author, url,
+                reviewerType, group, mergeInfo, completedDate, null);
+    }
+
+    public static PullRequestDto of(int id, String title, String repositoryName, String status,
+                                    String createdDate, String author, String url,
+                                    String reviewerType, String group, MergeInfo mergeInfo,
+                                    String completedDate, String targetBranch) {
         PullRequestDto dto = new PullRequestDto();
         dto.id = id;
         dto.title = title;
         dto.repositoryName = repositoryName;
+        dto.targetBranch = targetBranch;
         dto.status = status;
         dto.createdDate = createdDate;
         dto.completedDate = completedDate;
@@ -79,10 +89,10 @@ public class PullRequestDto {
     /**
      * Encapsulates merge readiness, the current user's vote, and auto-complete config.
      *
-     * mergeStatus values from Azure DevOps API:
+     * <p>mergeStatus values from Azure DevOps API:
      *   succeeded | conflicts | rejectedByPolicy | queued | notSet | failure
      *
-     * myVote values:
+     * <p>myVote values:
      *   Approved | ApprovedWithSuggestions | WaitingForAuthor | Rejected | NoVote
      *
      * @param autoCompleteTransitionWorkItems when true, linked work items are automatically closed

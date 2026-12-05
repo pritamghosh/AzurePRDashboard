@@ -7,6 +7,11 @@ spring:
   profiles:
     active:
 
+dashboard:
+  ui:
+    repository-groups-enabled: true
+    completed-pull-requests-enabled: true
+
 azure:
   devops:
     pr:

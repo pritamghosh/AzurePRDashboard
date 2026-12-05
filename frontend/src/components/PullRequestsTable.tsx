@@ -16,6 +16,7 @@ import {
   TableHead,
   TableRow,
   TableSortLabel,
+  TextField,
   Typography,
 } from '@mui/material';
 import type { PullRequest } from '../types/PullRequest';
@@ -69,6 +70,45 @@ const PullRequestsTable: React.FC<PullRequestsTableProps> = ({
   } = usePRFilter(pullRequests, 'createdDate');
 
   const { searchText, repoFilter, groupFilter, sortBy, sortDir } = filterState;
+  const [pageInput, setPageInput] = React.useState('1');
+  const pageChangeHandler = React.useRef(pagination?.onPageChange);
+  const pageChangeTimeout = React.useRef<number | null>(null);
+  pageChangeHandler.current = pagination?.onPageChange;
+
+  React.useEffect(() => {
+    if (pagination) setPageInput(String(pagination.page + 1));
+  }, [pagination?.page]);
+
+  React.useEffect(() => {
+    const requestedPage = Number(pageInput);
+    if (!pagination || !Number.isInteger(requestedPage) || requestedPage < 1
+      || requestedPage === pagination.page + 1) {
+      return;
+    }
+
+    const timeoutId = window.setTimeout(() => {
+      pageChangeTimeout.current = null;
+      pageChangeHandler.current?.(requestedPage - 1);
+    }, 600);
+    pageChangeTimeout.current = timeoutId;
+    return () => {
+      window.clearTimeout(timeoutId);
+      if (pageChangeTimeout.current === timeoutId) pageChangeTimeout.current = null;
+    };
+  }, [pageInput, pagination?.page]);
+
+  const submitPage = () => {
+    if (pageChangeTimeout.current !== null) {
+      window.clearTimeout(pageChangeTimeout.current);
+      pageChangeTimeout.current = null;
+    }
+
+    const requestedPage = Number(pageInput);
+    if (pagination && Number.isInteger(requestedPage) && requestedPage >= 1
+      && requestedPage !== pagination.page + 1) {
+      pageChangeHandler.current?.(requestedPage - 1);
+    }
+  };
 
   const sortProps = (col: SortField) => ({
     active: sortBy === col,
@@ -111,7 +151,7 @@ const PullRequestsTable: React.FC<PullRequestsTableProps> = ({
 
       {!loading && !error && pagination && (
         <Box display="flex" justifyContent="flex-end" alignItems="center" gap={1} mb={1}>
-          <Typography variant="body2">Rows per page</Typography>
+          <Typography variant="body2">Records per page</Typography>
           <Select
             size="small"
             value={pagination.rowsPerPage}
@@ -123,7 +163,21 @@ const PullRequestsTable: React.FC<PullRequestsTableProps> = ({
               .sort((a, b) => a - b)
               .map((size) => <MenuItem key={size} value={size}>{size}</MenuItem>)}
           </Select>
-          <Typography variant="body2">Page {pagination.page + 1}</Typography>
+          <Typography variant="body2">Page</Typography>
+          <TextField
+            size="small"
+            type="number"
+            value={pageInput}
+            onChange={(event) => setPageInput(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                submitPage();
+              }
+            }}
+            inputProps={{ min: 1, step: 1, 'aria-label': 'Go to page' }}
+            sx={{ width: 90 }}
+          />
           <Button
             size="small"
             disabled={pagination.page === 0}

@@ -66,6 +66,7 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
 
   const workItemCount = workItems?.length ?? 0;
   const autoComplete  = pr.mergeInfo.autoCompleteSetBy;
+  const isCompleted = pr.status.toLowerCase() === 'completed';
   const required = (pr.mergeInfo.reviewers ?? []).filter((reviewer) => reviewer.required);
   const approvedRequired = required.filter(
     (reviewer) => reviewer.vote === 'Approved' || reviewer.vote === 'ApprovedWithSuggestions',
@@ -90,8 +91,9 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
       <PRMergeStatusBadge
         mergeInfo={pr.mergeInfo}
         prId={pr.id}
-        showStatusIcon={pr.status.toLowerCase() !== 'completed'}
-        isCompleted={pr.status.toLowerCase() === 'completed'}
+        targetBranch={pr.targetBranch}
+        showStatusIcon={!isCompleted}
+        isCompleted={isCompleted}
         preloadedPolicies={policies}
         preloadedWorkItems={workItems}
         onRefresh={onRefresh}
@@ -102,7 +104,7 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
       />
 
       {/* ── Auto-complete indicator — click opens same popover ── */}
-      {autoComplete && (
+      {!isCompleted && autoComplete && (
         <Tooltip title={`Auto-complete enabled by ${autoComplete}`} placement="top">
           <Box component="span" onClick={handleOpenPopover} sx={{ display: 'flex', cursor: 'pointer', flexShrink: 0 }}>
             <PlayCircleIcon sx={{ fontSize: 16, color: '#7b1fa2' }} />
@@ -152,7 +154,7 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
             size="small"
             onClick={handleOpenPopover}
             aria-label="View PR details"
-            sx={{ p: 0.25, flexShrink: 0 }}
+            sx={{ p: 0.25, ml: 0.5, flexShrink: 0 }}
           >
             <InfoOutlinedIcon sx={{ fontSize: 18, color: 'text.secondary' }} />
           </IconButton>
@@ -172,6 +174,7 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
               fontWeight: 700,
               cursor: 'pointer',
               flexShrink: 0,
+              ml: 0.5,
               '& .MuiChip-label': { px: 0.5 },
               '& .MuiChip-icon': { ml: 0.25 },
             }}

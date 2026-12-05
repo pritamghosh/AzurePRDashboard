@@ -9,6 +9,7 @@ import java.util.List;
 import io.github.pritamghosh.azuredashboard.config.AzureDevOpsProperties;
 import io.github.pritamghosh.azuredashboard.context.CurrentUserContext;
 import io.github.pritamghosh.azuredashboard.model.DashboardSummaryDto;
+import io.github.pritamghosh.azuredashboard.model.DashboardSummaryRequest;
 import io.github.pritamghosh.azuredashboard.model.PolicyEvaluationDto;
 import io.github.pritamghosh.azuredashboard.model.PullRequestDto;
 import io.github.pritamghosh.azuredashboard.model.PullRequestPage;
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
+import reactor.core.publisher.Mono;
 
 /**
  * REST controller that exposes Azure DevOps pull request data to the React frontend.
@@ -42,8 +44,9 @@ public class PullRequestController {
 
     /** Returns the current authenticated user's id and display name. GET /api/user */
     @GetMapping("/user")
-    public UserDto getCurrentUser() {
-        return new UserDto(userContext.getUserId(), userContext.getDisplayName());
+    public Mono<UserDto> getCurrentUser() {
+        return Mono.zip(userContext.getUserId(), userContext.getDisplayName())
+                .map(identity -> new UserDto(identity.getT1(), identity.getT2()));
     }
 
     /**
@@ -51,7 +54,7 @@ public class PullRequestController {
      * GET /api/pullrequests/mine
      */
     @GetMapping("/pullrequests/mine")
-    public List<PullRequestDto> getMyPullRequests() {
+    public Mono<List<PullRequestDto>> getMyPullRequests() {
         return pullRequestService.getMyPullRequests();
     }
 
@@ -60,7 +63,7 @@ public class PullRequestController {
      * GET /api/pullrequests/mine/completed?page=1&pageSize=20
      */
     @GetMapping("/pullrequests/mine/completed")
-    public PullRequestPage getMyCompletedPullRequests(
+    public Mono<PullRequestPage> getMyCompletedPullRequests(
             @RequestParam(required = false) Duration timeframe,
             @RequestParam(defaultValue = "${azure.devops.pr.my.completed.default-page}") Integer page,
             @RequestParam(defaultValue = "${azure.devops.pr.my.completed.default-page-size}") Integer pageSize) {
@@ -80,7 +83,10 @@ public class PullRequestController {
                             .toInstant()
                     : now.minus(timeframe);
             return pullRequestService.getMyCompletedPullRequests(
-                    new PullRequestQuery(completedSince, page, pageSize));
+                    new PullRequestQuery(completedSince, page, pageSize))
+                    .onErrorMap(e -> e instanceof DateTimeException || e instanceof ArithmeticException,
+                            e -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                                    "timeframe or pagination is outside the supported range", e));
         } catch (DateTimeException | ArithmeticException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "timeframe or pagination is outside the supported range", e);
@@ -92,7 +98,7 @@ public class PullRequestController {
      * GET /api/pullrequests/review
      */
     @GetMapping("/pullrequests/review")
-    public List<PullRequestDto> getReviewPullRequests() {
+    public Mono<List<PullRequestDto>> getReviewPullRequests() {
         return pullRequestService.getReviewPullRequests();
     }
 
@@ -102,7 +108,7 @@ public class PullRequestController {
      * GET /api/pullrequests/{id}
      */
     @GetMapping("/pullrequests/{id}")
-    public PullRequestDto refreshPullRequest(@PathVariable int id) {
+    public Mono<PullRequestDto> refreshPullRequest(@PathVariable int id) {
         return pullRequestService.refreshPullRequest(id);
     }
 
@@ -112,7 +118,7 @@ public class PullRequestController {
      * GET /api/pullrequests/{id}/workitems
      */
     @GetMapping("/pullrequests/{id}/workitems")
-    public List<WorkItemDto> getWorkItems(@PathVariable int id) {
+    public Mono<List<WorkItemDto>> getWorkItems(@PathVariable int id) {
         return pullRequestService.getWorkItems(id);
     }
 
@@ -122,17 +128,21 @@ public class PullRequestController {
      * GET /api/pullrequests/{id}/policy-evaluations
      */
     @GetMapping("/pullrequests/{id}/policy-evaluations")
-    public List<PolicyEvaluationDto> getPolicyEvaluations(@PathVariable int id) {
+    public Mono<List<PolicyEvaluationDto>> getPolicyEvaluations(@PathVariable int id) {
         return pullRequestService.getPolicyEvaluations(id);
     }
 
     /**
      * Returns dashboard summary: PR counts + last refresh timestamp.
-     * GET /api/dashboard/summary
+     * GET /api/dashboard/summary?active=true&assigned=true&completed=false
      */
     @GetMapping("/dashboard/summary")
-    public DashboardSummaryDto getDashboardSummary() {
-        return pullRequestService.getSummary();
+    public Mono<DashboardSummaryDto> getDashboardSummary(
+            @RequestParam(defaultValue = "true") boolean active,
+            @RequestParam(defaultValue = "true") boolean assigned,
+            @RequestParam(defaultValue = "false") boolean completed) {
+        return pullRequestService.getSummary(
+                new DashboardSummaryRequest(active, assigned, completed));
     }
 
     /**
@@ -142,7 +152,7 @@ public class PullRequestController {
      * GET /api/dashboard/repository-groups
      */
     @GetMapping("/dashboard/repository-groups")
-    public RepositoryGroupSummaryDto getRepositoryGroups() {
+    public Mono<RepositoryGroupSummaryDto> getRepositoryGroups() {
         return pullRequestService.getRepositoryGroupSummary();
     }
 }

@@ -4,6 +4,12 @@ export interface UserInfo {
   displayName: string;
 }
 
+/** UI sections enabled by the Spring application configuration. */
+export interface UiConfig {
+  repositoryGroupsEnabled: boolean;
+  completedPullRequestsEnabled: boolean;
+}
+
 /** A single branch policy evaluation result. */
 export interface PolicyEvaluation {
   /** Human-readable policy name, e.g. "Minimum number of reviewers". */
@@ -55,6 +61,7 @@ export interface PullRequest {
   id: number;
   title: string;
   repositoryName: string;
+  targetBranch: string | null;
   status: string;
   createdDate: string;
   completedDate: string | null;
@@ -80,6 +87,12 @@ export interface DashboardSummary {
   completedSince: string; // ISO-8601 timestamp
   reviewCount: number;
   lastRefreshed: string; // ISO-8601 date string
+}
+
+export interface DashboardSummarySelection {
+  active: boolean;
+  assigned: boolean;
+  completed: boolean;
 }
 
 /** PR counts for a single repository within a group */

@@ -21,6 +21,7 @@ public class AzurePullRequest {
     private int pullRequestId;
     private String title;
     private String status;
+    private String targetRefName;
     private String creationDate;
     private String closedDate;
     private String mergeStatus;   // succeeded | conflicts | rejectedByPolicy | queued | notSet | failure

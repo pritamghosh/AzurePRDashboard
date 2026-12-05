@@ -8,17 +8,8 @@ import lombok.Getter;
 /**
  * Encapsulates all Azure DevOps Pull Request search criteria query parameters.
  *
- * Maps directly to the searchCriteria.* parameters accepted by:
+ * <p>Maps directly to the searchCriteria.* parameters accepted by:
  * GET https://dev.azure.com/{org}/{project}/_apis/git/pullrequests
- *
- * Builder usage example:
- * <pre>
- *   PullRequestSearchCriteria.builder()
- *       .reviewerId(userId)
- *       .status("active")
- *       .top(200)
- *       .build();
- * </pre>
  */
 @Getter
 @Builder

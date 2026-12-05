@@ -117,6 +117,7 @@ AzureDashboard/
 │   │   │   ├── AzureDashboardApplication.java     ← Spring Boot entry point
 │   │   │   ├── config/
 │   │   │   │   ├── AzureDevOpsProperties.java     ← @ConfigurationProperties binding
+│   │   │   │   ├── DashboardUiProperties.java     ← UI feature-flag binding
 │   │   │   │   └── WebClientConfig.java           ← WebClient beans (PAT auth)
 │   │   │   ├── client/
 │   │   │   │   ├── AzureDevOpsClient.java         ← Low-level Azure DevOps API calls
@@ -127,10 +128,13 @@ AzureDashboard/
 │   │   │   ├── service/
 │   │   │   │   └── PullRequestService.java        ← Business logic; maps API → DTOs
 │   │   │   ├── controller/
-│   │   │   │   └── PullRequestController.java     ← REST endpoints exposed to frontend
+│   │   │   │   ├── PullRequestController.java     ← Pull request REST endpoints
+│   │   │   │   └── UiConfigController.java        ← UI configuration REST endpoint
 │   │   │   └── model/
 │   │   │       ├── PullRequestDto.java            ← Frontend-facing PR payload
-│   │   │       └── DashboardSummaryDto.java       ← Frontend-facing summary payload
+│   │   │       ├── DashboardSummaryDto.java       ← Frontend-facing summary payload
+│   │   │       ├── DashboardSummaryRequest.java   ← Summary query flags
+│   │   │       └── UiConfigDto.java               ← Frontend-facing UI feature flags
 │   │   └── resources/
 │   │       ├── application.yml                    ← Safe defaults (committed ✔)
 │   │       └── application-local.yml              ← Your real PAT (gitignored ✔)
@@ -178,6 +182,11 @@ AzureDashboard/
 ```yaml
 server:
   port: 8080
+
+dashboard:
+  ui:
+    repository-groups-enabled: true
+    completed-pull-requests-enabled: true
 
 azure:
   devops:
@@ -323,15 +332,22 @@ All endpoints return JSON. Base URL: `http://localhost:8080`
 
 | Endpoint | Description | Response |
 |----------|-------------|----------|
-| `GET /api/pullrequests/mine` | Active PRs created by you | `[{id, title, repositoryName, status, createdDate, author, url}]` |
+| `GET /api/pullrequests/mine` | Active PRs created by you | `[{id, title, repositoryName, targetBranch, status, createdDate, author, url}]` |
 | `GET /api/pullrequests/mine/completed?page=1&pageSize=20` | Your PRs completed within the configured lookback period; page numbers are 1-based and `pageSize` is 1–100 | `{items, page, pageSize, hasNext}` |
 | `GET /api/pullrequests/review` | Active PRs awaiting your review | Same shape as above |
-| `GET /api/dashboard/summary` | Active, completed-since-cutoff, and review counts plus last refresh time | `{myActiveCount, myCompletedCount, completedSince, reviewCount, lastRefreshed}` |
+| `GET /api/dashboard/summary?active=true&assigned=true&completed=false` | Selected active, assigned/review, and completed counts plus last refresh time | `{myActiveCount, myCompletedCount, completedSince, reviewCount, lastRefreshed}` |
+| `GET /api/ui-config` | UI feature flags loaded during startup | `{repositoryGroupsEnabled, completedPullRequestsEnabled}` |
 | `GET /actuator/health` | Spring Boot health check | `{status: "UP"}` |
+
+The summary endpoint parameters default to `active=true`, `assigned=true`, and `completed=false`. The UI sends all three flags explicitly; `active` selects the user's active PR count, `assigned` selects the reviewer-assigned count, and `completed` selects the completed count. The UI enables completed counts only when that feature is enabled. UI visibility flags are configured in `dashboard.ui.repository-groups-enabled` and `dashboard.ui.completed-pull-requests-enabled` in `application.yml` (both default to `true`); a disabled section is hidden and its data is not requested.
+
+Pull request DTOs include `targetBranch`, derived from Azure DevOps `targetRefName` with the `refs/heads/` prefix removed.
 
 The completed-PR endpoint defaults to `P6M` (six calendar months), page `1`, and `pageSize=20`, configurable with `azure.devops.pr.my.completed.default-timeframe`, `azure.devops.pr.my.completed.default-page`, and `azure.devops.pr.my.completed.default-page-size` in `application.yml`. An explicit `timeframe` query parameter accepts Spring Boot duration units, for example `30d` (days), `30m` (minutes), or `2h` (hours); `m` means minutes. `pageSize` must be between 1 and 100.
 
-The dashboard's **My Completed Pull Requests** tab uses this paginated endpoint and provides previous/next and page-size controls. The Azure DevOps query filters by close time using `searchCriteria.queryTimeRangeType=closed` and `searchCriteria.minTime`; the response returns `hasNext` because the Azure DevOps API does not provide a global total for the paginated results.
+The dashboard's **My Completed Pull Requests** tab uses this paginated endpoint and provides previous/next, direct page-number, and page-size controls. The Azure DevOps query filters by close time using `searchCriteria.queryTimeRangeType=closed` and `searchCriteria.minTime`; the response returns `hasNext` because the Azure DevOps API does not provide a global total for the paginated results.
+
+All dashboard API handlers return reactive responses without blocking on Azure DevOps calls. On startup, UI configuration, user details, and the initially selected Active tab load independently; the summary request follows UI configuration so it can include completed counts only when enabled. After Active settles, Review and Completed load sequentially, with the selected tab first; repository groups load when enabled after Active settles or one second elapses. Refresh prioritizes the selected tab.
 
 ---
 

@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AppBar,
+  Alert,
   Avatar,
   Badge,
   Box,
@@ -32,20 +33,22 @@ import {
   fetchPullRequestById,
   fetchRepositoryGroupSummary,
   fetchReviewPullRequests,
+  fetchUiConfig,
 } from './api/pullRequestApi';
-import type { DashboardSummary, PullRequest, PullRequestPage, RepositoryGroupSummary, UserInfo } from './types/PullRequest';
+import type { DashboardSummary, PullRequest, PullRequestPage, RepositoryGroupSummary, UiConfig, UserInfo } from './types/PullRequest';
 
 /** Wraps a tab label with a count badge. */
-const TabLabel: React.FC<{ label: string; count: number; loading: boolean; badgeColor?: 'primary' | 'warning' | 'success' }> = ({
+const TabLabel: React.FC<{ label: string; count: number; loading: boolean; loaded: boolean; badgeColor?: 'primary' | 'warning' | 'success' }> = ({
   label,
   count,
   loading,
+  loaded,
   badgeColor = 'primary',
 }) => (
   <Box display="flex" alignItems="center" gap={1.5}>
     {label}
     <Badge
-      badgeContent={loading ? '…' : count}
+      badgeContent={loading || !loaded ? '…' : count}
       color={badgeColor}
       showZero
       sx={{ '& .MuiBadge-badge': { position: 'relative', transform: 'none', fontSize: '0.7rem' } }}
@@ -55,21 +58,26 @@ const TabLabel: React.FC<{ label: string; count: number; loading: boolean; badge
 
 const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState(0);
+  const activeTabRef = useRef(activeTab);
 
   const [currentUser, setCurrentUser] = useState<UserInfo | null>(null);
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [uiConfig, setUiConfig] = useState<UiConfig | null>(null);
   const [myActivePRs, setMyActivePRs] = useState<PullRequest[]>([]);
   const [myCompletedPRPage, setMyCompletedPRPage] = useState<PullRequestPage | null>(null);
   const [reviewPRs, setReviewPRs] = useState<PullRequest[]>([]);
   const [groupSummary, setGroupSummary] = useState<RepositoryGroupSummary | null>(null);
 
-  const [summaryLoading, setSummaryLoading] = useState(false);
-  const [myLoading, setMyLoading] = useState(false);
+  const [uiConfigLoading, setUiConfigLoading] = useState(true);
+  const [userLoading, setUserLoading] = useState(true);
+  const [summaryLoading, setSummaryLoading] = useState(true);
+  const [myLoading, setMyLoading] = useState(true);
   const [myCompletedLoading, setMyCompletedLoading] = useState(false);
   const [reviewLoading, setReviewLoading] = useState(false);
-  const [groupLoading, setGroupLoading] = useState(false);
+  const [groupLoading, setGroupLoading] = useState(true);
 
   const [myError, setMyError] = useState<string | null>(null);
+  const [uiConfigError, setUiConfigError] = useState<string | null>(null);
   const [myCompletedError, setMyCompletedError] = useState<string | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [groupError, setGroupError] = useState<string | null>(null);
@@ -77,67 +85,196 @@ const App: React.FC = () => {
   /** IDs of PRs currently being individually refreshed. */
   const [refreshingPRIds, setRefreshingPRIds] = useState<Set<number>>(new Set());
 
-  const isAnyLoading = summaryLoading || myLoading || myCompletedLoading || reviewLoading || groupLoading;
+  const completedLoaded = useRef(false);
+  const completedRequest = useRef<Promise<void> | null>(null);
+  const reviewLoaded = useRef(false);
+  const reviewRequest = useRef<Promise<void> | null>(null);
+  const activeLoaded = useRef(false);
+  const groupsLoaded = useRef(false);
+  const groupsRequest = useRef<Promise<void> | null>(null);
+  const groupsDelay = useRef<number | null>(null);
+  const initialLoadStarted = useRef(false);
+  const initialActiveLoad = useRef<Promise<void> | null>(null);
+  const initialActiveLoadComplete = useRef(false);
+  const initialDeferredLoadsStarted = useRef(false);
+
+  const isAnyLoading = uiConfigLoading || userLoading || summaryLoading || myLoading
+    || myCompletedLoading || reviewLoading || groupLoading;
 
   // ── Data fetching ──────────────────────────────────────────────────────
-  const loadCompletedPRs = useCallback((params?: { page?: number; pageSize?: number }) => {
+  const loadCompletedPRs = useCallback((
+    params?: { page?: number; pageSize?: number },
+    force = false,
+  ): Promise<void> => {
+    if (!params && !force && completedLoaded.current) return Promise.resolve();
+    if (!params && completedRequest.current) return completedRequest.current;
+
     setMyCompletedLoading(true);
     setMyCompletedError(null);
-    fetchMyCompletedPullRequests(params)
-      .then(setMyCompletedPRPage)
+    const request = fetchMyCompletedPullRequests(params)
+      .then((page) => {
+        setMyCompletedPRPage(page);
+        completedLoaded.current = true;
+      })
       .catch((err) => {
         console.error('Completed PRs fetch failed:', err);
         setMyCompletedError('Failed to load your completed pull requests.');
-      })
-      .finally(() => setMyCompletedLoading(false));
+      });
+    let trackedRequest: Promise<void>;
+    trackedRequest = request.finally(() => {
+      setMyCompletedLoading(false);
+      if (completedRequest.current === trackedRequest) completedRequest.current = null;
+    });
+    completedRequest.current = trackedRequest;
+    return trackedRequest;
   }, []);
 
-  const loadAll = useCallback(() => {
-    // Fetch user identity once — skip if already loaded
-    if (!currentUser) {
-      fetchCurrentUser()
-        .then(setCurrentUser)
-        .catch((err) => console.error('User fetch failed:', err));
-    }
+  const loadReviewPRs = useCallback((force = false): Promise<void> => {
+    if (!force && reviewLoaded.current) return Promise.resolve();
+    if (reviewRequest.current) return reviewRequest.current;
 
-    setSummaryLoading(true);
-    fetchDashboardSummary()
-      .then(setSummary)
-      .catch((err) => console.error('Summary fetch failed:', err))
-      .finally(() => setSummaryLoading(false));
+    setReviewLoading(true);
+    setReviewError(null);
+    const request = fetchReviewPullRequests()
+      .then((prs) => {
+        setReviewPRs(prs);
+        reviewLoaded.current = true;
+      })
+      .catch((err) => {
+        console.error('Review PRs fetch failed:', err);
+        setReviewError('Failed to load pull requests awaiting review.');
+      });
+    let trackedRequest: Promise<void>;
+    trackedRequest = request.finally(() => {
+      setReviewLoading(false);
+      if (reviewRequest.current === trackedRequest) reviewRequest.current = null;
+    });
+    reviewRequest.current = trackedRequest;
+    return trackedRequest;
+  }, []);
 
+  const loadMyActivePRs = useCallback((): Promise<void> => {
     setMyLoading(true);
     setMyError(null);
-    fetchMyActivePullRequests()
-      .then(setMyActivePRs)
+    return fetchMyActivePullRequests()
+      .then((prs) => {
+        setMyActivePRs(prs);
+        activeLoaded.current = true;
+      })
       .catch((err) => {
         console.error('My PRs fetch failed:', err);
         setMyError('Failed to load your pull requests.');
       })
       .finally(() => setMyLoading(false));
+  }, []);
 
-    loadCompletedPRs();
+  const loadCurrentUser = useCallback((): Promise<void> => {
+    setUserLoading(true);
+    return fetchCurrentUser()
+      .then(setCurrentUser)
+      .catch((err) => console.error('User fetch failed:', err))
+      .finally(() => setUserLoading(false));
+  }, []);
 
-    setReviewLoading(true);
-    setReviewError(null);
-    fetchReviewPullRequests()
-      .then(setReviewPRs)
-      .catch((err) => {
-        console.error('Review PRs fetch failed:', err);
-        setReviewError('Failed to load pull requests awaiting review.');
-      })
-      .finally(() => setReviewLoading(false));
+  const loadSummary = useCallback((completed: boolean): Promise<void> => {
+    setSummaryLoading(true);
+    return fetchDashboardSummary({ active: true, assigned: true, completed })
+      .then(setSummary)
+      .catch((err) => console.error('Summary fetch failed:', err))
+      .finally(() => setSummaryLoading(false));
+  }, []);
+
+  const loadRepositoryGroups = useCallback((force = false): Promise<void> => {
+    if (!force && groupsLoaded.current) return Promise.resolve();
+    if (groupsRequest.current) return groupsRequest.current;
 
     setGroupLoading(true);
     setGroupError(null);
-    fetchRepositoryGroupSummary()
-      .then(setGroupSummary)
+    const request = fetchRepositoryGroupSummary()
+      .then((groups) => {
+        setGroupSummary(groups);
+        groupsLoaded.current = true;
+      })
       .catch((err) => {
         console.error('Repository group fetch failed:', err);
         setGroupError('Failed to load repository group summary.');
-      })
-      .finally(() => setGroupLoading(false));
-  }, [loadCompletedPRs]);
+      });
+    let trackedRequest: Promise<void>;
+    trackedRequest = request.finally(() => {
+      setGroupLoading(false);
+      if (groupsRequest.current === trackedRequest) groupsRequest.current = null;
+    });
+    groupsRequest.current = trackedRequest;
+    return trackedRequest;
+  }, []);
+
+  const loadDeferredPRs = useCallback(async () => {
+    const order: Array<'review' | 'completed'> = activeTabRef.current === 2
+      ? ['completed', 'review']
+      : ['review', 'completed'];
+
+    for (const category of order) {
+      if (category === 'review') {
+        await loadReviewPRs();
+      } else if (uiConfig?.completedPullRequestsEnabled) {
+        await loadCompletedPRs();
+      }
+    }
+  }, [loadCompletedPRs, loadReviewPRs, uiConfig]);
+
+  const scheduleRepositoryGroups = useCallback((priorityLoad: Promise<void>, force: boolean) => {
+    if (groupsLoaded.current && !force) return;
+
+    setGroupLoading(true);
+    setGroupError(null);
+    let started = false;
+    const start = () => {
+      if (started) return;
+      started = true;
+      if (groupsDelay.current !== null) {
+        window.clearTimeout(groupsDelay.current);
+        groupsDelay.current = null;
+      }
+      void loadRepositoryGroups(force);
+    };
+    groupsDelay.current = window.setTimeout(start, 1000);
+    void priorityLoad.then(start, start);
+  }, [loadRepositoryGroups]);
+
+  const loadDashboard = useCallback((selectedTab: number, refresh: boolean) => {
+    if (!uiConfig) return;
+
+    const loadSelectedTab = () => {
+      if (selectedTab === 1) return loadReviewPRs(refresh);
+      if (selectedTab === 2 && uiConfig.completedPullRequestsEnabled) {
+        return loadCompletedPRs(undefined, refresh);
+      }
+      return loadMyActivePRs();
+    };
+
+    let selectedTabLoad: Promise<void>;
+    if (refresh) {
+      selectedTabLoad = loadSelectedTab();
+      void loadSummary(uiConfig.completedPullRequestsEnabled);
+      void loadCurrentUser();
+    } else {
+      void loadSummary(uiConfig.completedPullRequestsEnabled);
+      void loadCurrentUser();
+      selectedTabLoad = loadSelectedTab();
+    }
+
+    if (uiConfig.repositoryGroupsEnabled) {
+      scheduleRepositoryGroups(selectedTabLoad, refresh);
+    }
+  }, [
+    loadCompletedPRs,
+    loadCurrentUser,
+    loadMyActivePRs,
+    loadReviewPRs,
+    loadSummary,
+    scheduleRepositoryGroups,
+    uiConfig,
+  ]);
 
   const loadCompletedPage = (pageIndex: number) => {
     if (!myCompletedPRPage) return;
@@ -149,8 +286,58 @@ const App: React.FC = () => {
   };
 
   useEffect(() => {
-    loadAll();
-  }, [loadAll]);
+    if (initialLoadStarted.current) return;
+    initialLoadStarted.current = true;
+    void loadCurrentUser();
+    initialActiveLoad.current = loadMyActivePRs().then(() => {
+      initialActiveLoadComplete.current = true;
+    });
+  }, [loadCurrentUser, loadMyActivePRs]);
+
+  useEffect(() => {
+    let active = true;
+    fetchUiConfig()
+      .then((config) => {
+        if (active) setUiConfig(config);
+      })
+      .catch((err) => {
+        console.error('UI config fetch failed:', err);
+        if (active) {
+          setUiConfigError('Failed to load dashboard configuration.');
+          setUserLoading(false);
+          setSummaryLoading(false);
+          setMyLoading(false);
+          setMyCompletedLoading(false);
+          setReviewLoading(false);
+          setGroupLoading(false);
+        }
+      })
+      .finally(() => {
+        if (active) setUiConfigLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!uiConfig) return;
+    void loadSummary(uiConfig.completedPullRequestsEnabled);
+    if (!uiConfig.repositoryGroupsEnabled) {
+      setGroupLoading(false);
+    } else {
+      scheduleRepositoryGroups(initialActiveLoad.current ?? Promise.resolve(), false);
+    }
+    if (!initialDeferredLoadsStarted.current && initialActiveLoad.current) {
+      initialDeferredLoadsStarted.current = true;
+      void initialActiveLoad.current.then(loadDeferredPRs, loadDeferredPRs);
+    }
+  }, [loadDeferredPRs, loadSummary, scheduleRepositoryGroups, uiConfig]);
+
+  const refreshDashboard = useCallback(
+    () => loadDashboard(activeTab, true),
+    [activeTab, loadDashboard],
+  );
 
   /**
    * Refreshes a single PR by ID without touching the rest of the dashboard.
@@ -186,8 +373,8 @@ const App: React.FC = () => {
             variant="outlined"
             color="inherit"
             startIcon={isAnyLoading ? <CircularProgress size={16} color="inherit" /> : <RefreshIcon />}
-            onClick={loadAll}
-            disabled={isAnyLoading}
+            onClick={refreshDashboard}
+            disabled={isAnyLoading || Boolean(uiConfigError)}
           >
             {isAnyLoading ? 'Refreshing…' : 'Refresh'}
           </Button>
@@ -210,32 +397,49 @@ const App: React.FC = () => {
 
       {/* Main Content */}
       <Container maxWidth="xl" sx={{ py: 4, flexGrow: 1 }}>
+        {uiConfigLoading && <Alert severity="info" sx={{ mb: 3 }}>Loading dashboard configuration…</Alert>}
+        {uiConfigError && <Alert severity="error" sx={{ mb: 3 }}>{uiConfigError}</Alert>}
         {/* Summary cards */}
-        <SummaryCards summary={summary} loading={summaryLoading} />
+        <SummaryCards
+          summary={summary}
+          loading={summaryLoading}
+          showCompleted={uiConfig?.completedPullRequestsEnabled ?? false}
+        />
 
         <Divider sx={{ my: 3 }} />
 
         {/* Repository group widget */}
-        <Typography variant="subtitle1" fontWeight={700} mb={1.5} color="text.secondary">
-          Repository Groups
-        </Typography>
-        <RepositoryGroupWidget
-          summary={groupSummary}
-          loading={groupLoading}
-          error={groupError}
-          myActivePRs={myActivePRs}
-          reviewPRs={reviewPRs}
-          onRefreshPR={refreshSinglePR}
-          refreshingPRIds={refreshingPRIds}
-        />
+        {uiConfig?.repositoryGroupsEnabled && (
+          <>
+            <Typography variant="subtitle1" fontWeight={700} mb={1.5} color="text.secondary">
+              Repository Groups
+            </Typography>
+            <RepositoryGroupWidget
+              summary={groupSummary}
+              loading={groupLoading}
+              error={groupError}
+              myActivePRs={myActivePRs}
+              reviewPRs={reviewPRs}
+              onRefreshPR={refreshSinglePR}
+              refreshingPRIds={refreshingPRIds}
+            />
 
-        <Divider sx={{ my: 3 }} />
+            <Divider sx={{ my: 3 }} />
+          </>
+        )}
 
         {/* Tabs */}
         <Box sx={{ bgcolor: 'white', borderRadius: 1, boxShadow: 2 }}>
           <Tabs
             value={activeTab}
-            onChange={(_, v) => setActiveTab(v)}
+            onChange={(_, tab) => {
+              setActiveTab(tab);
+              activeTabRef.current = tab;
+              if (initialActiveLoadComplete.current && tab === 1) void loadReviewPRs();
+              if (initialActiveLoadComplete.current && tab === 2 && uiConfig?.completedPullRequestsEnabled) {
+                void loadCompletedPRs();
+              }
+            }}
             textColor="inherit"
             sx={{
               borderBottom: 1,
@@ -256,6 +460,7 @@ const App: React.FC = () => {
                   label="My Active Pull Requests"
                   count={myActivePRs.length}
                   loading={myLoading}
+                  loaded={activeLoaded.current}
                   badgeColor="primary"
                 />
               }
@@ -275,6 +480,7 @@ const App: React.FC = () => {
                   label="Awaiting My Review"
                   count={reviewPRs.length}
                   loading={reviewLoading}
+                  loaded={reviewLoaded.current}
                   badgeColor="warning"
                 />
               }
@@ -286,25 +492,28 @@ const App: React.FC = () => {
                 '&.Mui-selected': { color: 'warning.main' },
               }}
             />
-            <Tab
-              icon={<TaskAltIcon fontSize="small" />}
-              iconPosition="start"
-              label={
-                <TabLabel
-                  label="My Completed Pull Requests"
-                  count={myCompletedPRPage?.items.length ?? 0}
-                  loading={myCompletedLoading}
-                  badgeColor="success"
-                />
-              }
-              sx={{
-                textTransform: 'none',
-                fontWeight: 600,
-                minHeight: 56,
-                color: 'text.secondary',
-                '&.Mui-selected': { color: 'success.main' },
-              }}
-            />
+            {uiConfig?.completedPullRequestsEnabled && (
+              <Tab
+                icon={<TaskAltIcon fontSize="small" />}
+                iconPosition="start"
+                label={
+                  <TabLabel
+                    label="My Completed Pull Requests"
+                    count={myCompletedPRPage?.items.length ?? 0}
+                    loading={myCompletedLoading}
+                    loaded={completedLoaded.current}
+                    badgeColor="success"
+                  />
+                }
+                sx={{
+                  textTransform: 'none',
+                  fontWeight: 600,
+                  minHeight: 56,
+                  color: 'text.secondary',
+                  '&.Mui-selected': { color: 'success.main' },
+                }}
+              />
+            )}
           </Tabs>
 
           {/* Tab panels */}
@@ -327,7 +536,7 @@ const App: React.FC = () => {
                 refreshingPRIds={refreshingPRIds}
               />
             )}
-            {activeTab === 2 && (
+            {activeTab === 2 && uiConfig?.completedPullRequestsEnabled && (
               <PullRequestsTable
                 pullRequests={myCompletedPRPage?.items ?? []}
                 loading={myCompletedLoading}

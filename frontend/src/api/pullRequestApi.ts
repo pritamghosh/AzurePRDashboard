@@ -1,5 +1,5 @@
 import axios from 'axios';
-import type { DashboardSummary, PolicyEvaluation, PullRequest, PullRequestPage, RepositoryGroupSummary, UserInfo, WorkItem } from '../types/PullRequest';
+import type { DashboardSummary, DashboardSummarySelection, PolicyEvaluation, PullRequest, PullRequestPage, RepositoryGroupSummary, UiConfig, UserInfo, WorkItem } from '../types/PullRequest';
 
 /**
  * Axios instance pointing to the Spring Boot backend.
@@ -47,9 +47,13 @@ export const fetchPolicyEvaluations = (id: number): Promise<PolicyEvaluation[]> 
 export const fetchCurrentUser = (): Promise<UserInfo> =>
   api.get<UserInfo>('/api/user').then((res) => res.data);
 
-/** Fetches the dashboard summary (counts + last refresh time). */
-export const fetchDashboardSummary = (): Promise<DashboardSummary> =>
-  api.get<DashboardSummary>('/api/dashboard/summary').then((res) => res.data);
+/** Fetches the UI feature configuration from Spring. */
+export const fetchUiConfig = (): Promise<UiConfig> =>
+  api.get<UiConfig>('/api/ui-config').then((res) => res.data);
+
+/** Fetches selected summary counts + last refresh time. */
+export const fetchDashboardSummary = (selection: DashboardSummarySelection): Promise<DashboardSummary> =>
+  api.get<DashboardSummary>('/api/dashboard/summary', { params: selection }).then((res) => res.data);
 
 /**
  * Fetches PR counts grouped by repository prefix rules from backend config.

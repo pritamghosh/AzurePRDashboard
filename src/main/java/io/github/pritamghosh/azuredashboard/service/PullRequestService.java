@@ -17,6 +17,7 @@ import io.github.pritamghosh.azuredashboard.config.AzureDevOpsProperties;
 import io.github.pritamghosh.azuredashboard.config.RepositoryGroupConfig;
 import io.github.pritamghosh.azuredashboard.context.CurrentUserContext;
 import io.github.pritamghosh.azuredashboard.model.DashboardSummaryDto;
+import io.github.pritamghosh.azuredashboard.model.DashboardSummaryRequest;
 import io.github.pritamghosh.azuredashboard.model.PolicyEvaluationDto;
 import io.github.pritamghosh.azuredashboard.model.PullRequestDto;
 import io.github.pritamghosh.azuredashboard.model.PullRequestPage;
@@ -53,73 +54,80 @@ public class PullRequestService {
     /**
      * Returns active pull requests created by the authenticated user.
      */
-    public List<PullRequestDto> getMyPullRequests() {
-        String userId = userContext.getUserId();
-        PullRequestSearchCriteria criteria = PullRequestSearchCriteria.builder()
-                .creatorId(userId)
-                .status("active")
-                .build();
-        return client.getPullRequests(criteria)
-                .map(prs -> prs.stream().map(pr -> toDto(pr, userId)).toList())
-                .block();
+    public Mono<List<PullRequestDto>> getMyPullRequests() {
+        return userContext.getUserId().flatMap(userId -> {
+            PullRequestSearchCriteria criteria = PullRequestSearchCriteria.builder()
+                    .creatorId(userId)
+                    .status("active")
+                    .build();
+            return client.getPullRequests(criteria)
+                    .map(prs -> prs.stream().map(pr -> toDto(pr, userId)).toList());
+        });
     }
 
     /**
      * Returns pull requests created by the authenticated user and completed since the cutoff.
      */
-    public PullRequestPage getMyCompletedPullRequests(PullRequestQuery query) {
-        String userId = userContext.getUserId();
-        GroupAccumulator.CompletedPullRequestBatch batch = getCompletedPullRequestPage(userId, query);
-        List<PullRequestDto> matchingPullRequests = batch.items().stream()
-                .filter(pr -> pr.getClosedDate() != null
-                        && !Instant.parse(pr.getClosedDate()).isBefore(query.completedSince()))
-                .sorted(Comparator.comparing((AzurePullRequest pr) -> Instant.parse(pr.getClosedDate()))
-                        .reversed())
-                .map(pr -> toDto(pr, userId))
-                .toList();
-        return new PullRequestPage(
-                matchingPullRequests,
-                query.page(),
-                query.pageSize(),
-                batch.hasNext());
+    public Mono<PullRequestPage> getMyCompletedPullRequests(PullRequestQuery query) {
+        return userContext.getUserId().flatMap(userId ->
+                getCompletedPullRequestPage(userId, query).map(batch -> {
+                    List<PullRequestDto> matchingPullRequests = batch.items().stream()
+                            .filter(pr -> pr.getClosedDate() != null
+                                    && !Instant.parse(pr.getClosedDate()).isBefore(query.completedSince()))
+                            .sorted(Comparator.comparing((AzurePullRequest pr) -> Instant.parse(pr.getClosedDate()))
+                                    .reversed())
+                            .map(pr -> toDto(pr, userId))
+                            .toList();
+                    return new PullRequestPage(
+                            matchingPullRequests,
+                            query.page(),
+                            query.pageSize(),
+                            batch.hasNext());
+                }));
     }
 
-    public List<PullRequestDto> getReviewPullRequests() {
-        String userId = userContext.getUserId();
-        PullRequestSearchCriteria criteria = PullRequestSearchCriteria.builder()
-                .reviewerId(userId)
-                .status("active")
-                .build();
-        return client.getPullRequests(criteria)
-                .map(prs -> prs.stream().map(pr -> toDto(pr, userId)).toList())
-                .block();
+    public Mono<List<PullRequestDto>> getReviewPullRequests() {
+        return userContext.getUserId().flatMap(userId -> {
+            PullRequestSearchCriteria criteria = PullRequestSearchCriteria.builder()
+                    .reviewerId(userId)
+                    .status("active")
+                    .build();
+            return client.getPullRequests(criteria)
+                    .map(prs -> prs.stream().map(pr -> toDto(pr, userId)).toList());
+        });
     }
 
-    public DashboardSummaryDto getSummary() {
-        String userId = userContext.getUserId();
-        Period completedTimeframe = props.getPr().getMy().getCompleted().defaultTimeframe();
-        Instant now = Instant.now();
-        Instant completedSince = now.atZone(ZoneOffset.systemDefault()).minus(completedTimeframe).toInstant();
-        Mono<List<AzurePullRequest>> assignedMono = client.getPullRequests(
-                PullRequestSearchCriteria.builder().creatorId(userId).status("active").build());
-        Mono<List<AzurePullRequest>> reviewMono = client.getPullRequests(
-                PullRequestSearchCriteria.builder().reviewerId(userId).status("active").build());
-        Mono<List<AzurePullRequest>> completedMono = client.getPullRequests(
-                PullRequestSearchCriteria.builder()
-                        .creatorId(userId)
-                        .status("completed")
-                        .queryTimeRangeType("closed")
-                        .minTime(completedSince)
-                        .build());
+    public Mono<DashboardSummaryDto> getSummary(DashboardSummaryRequest request) {
+        return userContext.getUserId().flatMap(userId -> {
+            Period completedTimeframe = props.getPr().getMy().getCompleted().defaultTimeframe();
+            Instant now = Instant.now();
+            Instant completedSince = now.atZone(ZoneOffset.systemDefault()).minus(completedTimeframe).toInstant();
+            Mono<List<AzurePullRequest>> activeMono = request.active()
+                    ? client.getPullRequests(
+                            PullRequestSearchCriteria.builder().creatorId(userId).status("active").build())
+                    : Mono.just(List.of());
+            Mono<List<AzurePullRequest>> assignedMono = request.assigned()
+                    ? client.getPullRequests(
+                            PullRequestSearchCriteria.builder().reviewerId(userId).status("active").build())
+                    : Mono.just(List.of());
+            Mono<List<AzurePullRequest>> completedMono = request.completed()
+                    ? client.getPullRequests(
+                            PullRequestSearchCriteria.builder()
+                                    .creatorId(userId)
+                                    .status("completed")
+                                    .queryTimeRangeType("closed")
+                                    .minTime(completedSince)
+                                    .build())
+                    : Mono.just(List.of());
 
-        return Mono.zip(assignedMono, reviewMono, completedMono)
-                .map(t -> new DashboardSummaryDto(
-                        t.getT1().size(),
-                        t.getT3().size(),
-                        completedSince,
-                        t.getT2().size(),
-                        now))
-                .block();
+            return Mono.zip(activeMono, assignedMono, completedMono)
+                    .map(t -> new DashboardSummaryDto(
+                            t.getT1().size(),
+                            t.getT3().size(),
+                            completedSince,
+                            t.getT2().size(),
+                            now));
+        });
     }
 
     /**
@@ -127,26 +135,24 @@ public class PullRequestService {
      * Used by the per-row refresh button on the dashboard.
      * The userId is used to resolve the vote and reviewer type.
      */
-    public PullRequestDto refreshPullRequest(int pullRequestId) {
-        String userId = userContext.getUserId();
-        return client.getPullRequestById(pullRequestId)
-                .map(pr -> toDto(pr, userId))
-                .block();
+    public Mono<PullRequestDto> refreshPullRequest(int pullRequestId) {
+        return userContext.getUserId()
+                .flatMap(userId -> client.getPullRequestById(pullRequestId)
+                        .map(pr -> toDto(pr, userId)));
     }
 
     /**
      * Returns work items linked to the given pull request with title, type and state.
      * The PR is fetched first to obtain the repository ID required by the API.
      */
-    public List<WorkItemDto> getWorkItems(int pullRequestId) {
+    public Mono<List<WorkItemDto>> getWorkItems(int pullRequestId) {
         return client.getPullRequestById(pullRequestId)
                 .flatMap(pr -> {
                     String repoId = pr.getRepository() != null ? pr.getRepository().getId() : null;
                     if (repoId == null) return Mono.just(List.<WorkItemDto>of());
                     return client.getWorkItems(repoId, pullRequestId);
                 })
-                .onErrorReturn(List.of())
-                .block();
+                .onErrorReturn(List.of());
     }
 
     /**
@@ -154,14 +160,13 @@ public class PullRequestService {
      * Policies with status other than "approved" or "notApplicable" are especially
      * relevant — they explain why a PR cannot be merged.
      */
-    public List<PolicyEvaluationDto> getPolicyEvaluations(int pullRequestId) {
-        String projectId = userContext.getProjectId();
-        return client.getPolicyEvaluations(projectId, pullRequestId)
-                .map(evals -> evals.stream()
-                        .filter(e -> !"notApplicable".equalsIgnoreCase(e.getStatus()))
-                        .map(this::toPolicyEvaluationDto)
-                        .toList())
-                .block();
+    public Mono<List<PolicyEvaluationDto>> getPolicyEvaluations(int pullRequestId) {
+        return userContext.getProjectId().flatMap(projectId ->
+                client.getPolicyEvaluations(projectId, pullRequestId)
+                        .map(evals -> evals.stream()
+                                .filter(e -> !"notApplicable".equalsIgnoreCase(e.getStatus()))
+                                .map(this::toPolicyEvaluationDto)
+                                .toList()));
     }
 
     private PolicyEvaluationDto toPolicyEvaluationDto(PolicyEvaluation e) {
@@ -189,23 +194,24 @@ public class PullRequestService {
      * 5. Repos matching no prefix go into the "Other" catch-all.
      * 6. Empty groups (no active PRs) are omitted from the response.
      */
-    public RepositoryGroupSummaryDto getRepositoryGroupSummary() {
-        String userId = userContext.getUserId();
+    public Mono<RepositoryGroupSummaryDto> getRepositoryGroupSummary() {
+        return userContext.getUserId().flatMap(userId ->
+                Mono.zip(
+                        client.getPullRequests(PullRequestSearchCriteria.builder()
+                                .creatorId(userId).status("active").build()),
+                        client.getPullRequests(PullRequestSearchCriteria.builder()
+                                .reviewerId(userId).status("active").build()))
+                        .map(t -> toRepositoryGroupSummary(t.getT1(), t.getT2())));
+    }
 
-        // Fetch both lists in parallel
-        record Counts(List<AzurePullRequest> mine, List<AzurePullRequest> review) {
-        }
-        Counts counts = Mono.zip(
-                client.getPullRequests(PullRequestSearchCriteria.builder().creatorId(userId).status("active").build()),
-                client.getPullRequests(PullRequestSearchCriteria.builder().reviewerId(userId).status("active").build())
-        ).map(t -> new Counts(t.getT1(), t.getT2())).block();
-
+    private RepositoryGroupSummaryDto toRepositoryGroupSummary(
+            List<AzurePullRequest> mine, List<AzurePullRequest> review) {
         // Build per-repository count map: repoName → [myCount, reviewCount]
         Map<String, int[]> repoCounts = new LinkedHashMap<>();
-        for (AzurePullRequest pr : counts.mine()) {
+        for (AzurePullRequest pr : mine) {
             repoCounts.computeIfAbsent(repoName(pr), _ -> new int[2])[0]++;
         }
-        for (AzurePullRequest pr : counts.review()) {
+        for (AzurePullRequest pr : review) {
             repoCounts.computeIfAbsent(repoName(pr), _ -> new int[2])[1]++;
         }
 
@@ -250,17 +256,23 @@ public class PullRequestService {
                 : "Unknown";
     }
 
-    private GroupAccumulator.CompletedPullRequestBatch getCompletedPullRequestPage(
+    private Mono<GroupAccumulator.CompletedPullRequestBatch> getCompletedPullRequestPage(
             String userId, PullRequestQuery query) {
         int pageSize = query.pageSize();
         int skip = Math.toIntExact((long) (query.page() - 1) * pageSize);
-        List<AzurePullRequest> pullRequests = fetchCompletedPullRequests(userId, skip, pageSize, query.completedSince());
-        boolean hasNext = pullRequests.size() == pageSize
-                && !fetchCompletedPullRequests(userId, Math.addExact(skip, pageSize), 1, query.completedSince()).isEmpty();
-        return new GroupAccumulator.CompletedPullRequestBatch(pullRequests, hasNext);
+        return fetchCompletedPullRequests(userId, skip, pageSize, query.completedSince())
+                .flatMap(pullRequests -> {
+                    if (pullRequests.size() < pageSize) {
+                        return Mono.just(new GroupAccumulator.CompletedPullRequestBatch(pullRequests, false));
+                    }
+                    int nextSkip = Math.addExact(skip, pageSize);
+                    return fetchCompletedPullRequests(userId, nextSkip, 1, query.completedSince())
+                            .map(nextPage -> new GroupAccumulator.CompletedPullRequestBatch(
+                                    pullRequests, !nextPage.isEmpty()));
+                });
     }
 
-    private List<AzurePullRequest> fetchCompletedPullRequests(
+    private Mono<List<AzurePullRequest>> fetchCompletedPullRequests(
             String userId, int skip, int top, Instant completedSince) {
         return client.getPullRequests(PullRequestSearchCriteria.builder()
                         .creatorId(userId)
@@ -269,8 +281,7 @@ public class PullRequestService {
                         .minTime(completedSince)
                         .top(top)
                         .skip(skip)
-                        .build())
-                .block();
+                        .build());
     }
 
     /**
@@ -308,7 +319,15 @@ public class PullRequestService {
 
         return PullRequestDto.of(
                 pr.getPullRequestId(), pr.getTitle(), repo, pr.getStatus(),
-                pr.getCreationDate(), author, url, reviewerType, group, mergeInfo, pr.getClosedDate());
+                pr.getCreationDate(), author, url, reviewerType, group, mergeInfo, pr.getClosedDate(),
+                normalizeTargetBranch(pr.getTargetRefName()));
+    }
+
+    private String normalizeTargetBranch(String targetRefName) {
+        String headsPrefix = "refs/heads/";
+        return targetRefName != null && targetRefName.startsWith(headsPrefix)
+                ? targetRefName.substring(headsPrefix.length())
+                : targetRefName;
     }
 
     private PullRequestDto.MergeInfo buildMergeInfo(AzurePullRequest pr, String userId) {

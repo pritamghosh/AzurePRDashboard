@@ -24,11 +24,10 @@ import java.util.List;
 /**
  * Low-level client that communicates with the Azure DevOps REST API.
  *
- * All methods return reactive types (Mono) so they can be composed
- * without blocking threads.  The service layer calls .block() only when
- * it needs to combine results before returning to the controller.
+ * <p>All methods return reactive types (Mono) so the service and controller
+ * can compose requests without blocking threads.
  *
- * User identity is resolved via the connectionData endpoint which works
+ * <p>User identity is resolved via the connectionData endpoint which works
  * with any valid PAT — no extra "User Profile" scope required.
  */
 @Slf4j
@@ -60,7 +59,6 @@ public class AzureDevOpsClient {
     /**
      * Queries pull requests using a {@link PullRequestSearchCriteria} object.
      * All optional fields are only appended to the request when non-null.
-     *
      * API: GET /{project}/_apis/git/pullrequests
      */
     public Mono<List<AzurePullRequest>> getPullRequests(PullRequestSearchCriteria criteria) {
@@ -75,10 +73,9 @@ public class AzureDevOpsClient {
 
     /**
      * Fetches a single pull request by its numeric ID.
-     *
      * API: GET /{project}/_apis/git/pullrequests/{pullRequestId}
      *
-     * Used for per-row refresh on the dashboard — only the selected PR is re-fetched.
+     * <p>Used for per-row refresh on the dashboard — only the selected PR is re-fetched.
      */
     public Mono<AzurePullRequest> getPullRequestById(int pullRequestId) {
         return azureClient.get()
@@ -93,12 +90,12 @@ public class AzureDevOpsClient {
     /**
      * Returns work items linked to a pull request, including title, type and state.
      *
-     * Step 1: GET /{project}/_apis/git/repositories/{repoId}/pullrequests/{prId}/workitems
+     * <p>Step 1: GET /{project}/_apis/git/repositories/{repoId}/pullrequests/{prId}/workitems
      *         → linked work item IDs.
      * Step 2: GET /_apis/wit/workItems?ids={ids}&fields=System.Title,System.WorkItemType,System.State
      *         → details for each ID in a single batch call.
      *
-     * The repository ID is required in the step-1 path — the shorter path returns 404.
+     * <p>The repository ID is required in the step-1 path — the shorter path returns 404.
      */
     public Mono<List<WorkItemDto>> getWorkItems(String repositoryId, int pullRequestId) {
         return azureClient.get()
@@ -118,7 +115,7 @@ public class AzureDevOpsClient {
                     return fetchWorkItemDetails(String.join(",", ids));
                 })
                 .doOnError(e -> log.error("[AzureDevOps] getWorkItems failed for PR {}: {}", pullRequestId, e.getMessage()))
-                .onErrorReturn(List.<WorkItemDto>of());
+                .onErrorReturn(List.of());
     }
 
     /** Batch-fetches work item details by comma-separated IDs. */
@@ -136,7 +133,7 @@ public class AzureDevOpsClient {
                         ? List.<WorkItemDto>of()
                         : response.getValue().stream().map(this::toWorkItemDto).toList())
                 .doOnError(e -> log.error("[AzureDevOps] fetchWorkItemDetails failed for ids={}: {}", ids, e.getMessage()))
-                .onErrorReturn(List.<WorkItemDto>of());
+                .onErrorReturn(List.of());
     }
 
     private WorkItemDto toWorkItemDto(WorkItemDetail detail) {
@@ -191,7 +188,6 @@ public class AzureDevOpsClient {
     /**
      * Returns the GUID of the configured Azure DevOps project.
      * Cached in {@link io.github.pritamghosh.azuredashboard.context.CurrentUserContext}.
-     *
      * API: GET /_apis/projects/{project}
      */
     public Mono<String> getProjectId() {
@@ -216,10 +212,10 @@ public class AzureDevOpsClient {
     /**
      * Returns all branch policy evaluation results for a pull request.
      *
-     * API: GET /{project}/_apis/policy/evaluations
+     * <p>API: GET /{project}/_apis/policy/evaluations
      *      ?artifactId=vstfs:///CodeReview/CodeReviewId/{projectId}/{pullRequestId}
      *
-     * The artifactId is passed as a URI template variable ({artifactId}) so that
+     * <p>The artifactId is passed as a URI template variable ({artifactId}) so that
      * Spring's UriBuilder expands it and then encodes the special characters
      * (colons, slashes) correctly before the request is sent.
      */
