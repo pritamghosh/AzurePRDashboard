@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { PullRequest } from '../types/PullRequest';
 
-export type SortField = 'title' | 'repositoryName' | 'author' | 'createdDate' | 'status';
+export type SortField = 'title' | 'repositoryName' | 'author' | 'createdDate' | 'completedDate' | 'status';
 export type SortDir = 'asc' | 'desc';
 
 export interface PRFilterState {
@@ -29,7 +29,7 @@ export interface UsePRFilterReturn {
 
 /**
  * Encapsulates all filter + sort logic for a PR list.
- * Used by both AssignedPRsTable and ReviewPRsTable.
+ * Used by authored-PR and review-PR tables.
  *
  * Filters:
  *  - searchText  : case-insensitive contains across title / repo / author
@@ -78,9 +78,14 @@ export function usePRFilter(
         return matchesText && matchesRepo && matchesGroup;
       })
       .sort((a, b) => {
-        if (sortBy === 'createdDate') {
-          const diff =
-            new Date(a.createdDate).getTime() - new Date(b.createdDate).getTime();
+        if (sortBy === 'createdDate' || sortBy === 'completedDate') {
+          const aDate = a[sortBy];
+          const bDate = b[sortBy];
+          if (!aDate || !bDate) {
+            if (!aDate && !bDate) return 0;
+            return !aDate ? 1 : -1;
+          }
+          const diff = new Date(aDate).getTime() - new Date(bDate).getTime();
           return sortDir === 'asc' ? diff : -diff;
         }
         const cmp = String(a[sortBy] ?? '').localeCompare(

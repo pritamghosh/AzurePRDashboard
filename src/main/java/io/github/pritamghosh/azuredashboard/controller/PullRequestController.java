@@ -1,31 +1,34 @@
 package io.github.pritamghosh.azuredashboard.controller;
 
+import java.time.DateTimeException;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+
+import io.github.pritamghosh.azuredashboard.config.AzureDevOpsProperties;
 import io.github.pritamghosh.azuredashboard.context.CurrentUserContext;
 import io.github.pritamghosh.azuredashboard.model.DashboardSummaryDto;
 import io.github.pritamghosh.azuredashboard.model.PolicyEvaluationDto;
 import io.github.pritamghosh.azuredashboard.model.PullRequestDto;
+import io.github.pritamghosh.azuredashboard.model.PullRequestPage;
+import io.github.pritamghosh.azuredashboard.model.PullRequestQuery;
 import io.github.pritamghosh.azuredashboard.model.RepositoryGroupSummaryDto;
 import io.github.pritamghosh.azuredashboard.model.UserDto;
 import io.github.pritamghosh.azuredashboard.model.WorkItemDto;
 import io.github.pritamghosh.azuredashboard.service.PullRequestService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.util.List;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
  * REST controller that exposes Azure DevOps pull request data to the React frontend.
- *
- * @RestController already serialises return values to JSON with HTTP 200 —
- * no need to wrap in ResponseEntity unless status codes or headers need to vary.
- *
- * @CrossOrigin allows the React dev server (port 5173) to call these endpoints
- * during local development. In production the React app is served by Spring Boot
- * itself (same origin) so CORS is not strictly needed, but it does not hurt.
  */
 @RestController
 @RequestMapping("/api")
@@ -35,6 +38,7 @@ public class PullRequestController {
 
     private final PullRequestService pullRequestService;
     private final CurrentUserContext userContext;
+    private final AzureDevOpsProperties properties;
 
     /** Returns the current authenticated user's id and display name. GET /api/user */
     @GetMapping("/user")
@@ -49,6 +53,38 @@ public class PullRequestController {
     @GetMapping("/pullrequests/mine")
     public List<PullRequestDto> getMyPullRequests() {
         return pullRequestService.getMyPullRequests();
+    }
+
+    /**
+     * Returns completed pull requests created by the authenticated user within a lookback period.
+     * GET /api/pullrequests/mine/completed?page=1&pageSize=20
+     */
+    @GetMapping("/pullrequests/mine/completed")
+    public PullRequestPage getMyCompletedPullRequests(
+            @RequestParam(required = false) Duration timeframe,
+            @RequestParam(defaultValue = "${azure.devops.pr.my.completed.default-page}") Integer page,
+            @RequestParam(defaultValue = "${azure.devops.pr.my.completed.default-page-size}") Integer pageSize) {
+        if (timeframe != null && (timeframe.isNegative() || timeframe.isZero())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "timeframe must be a positive duration such as 30d, 30m, or 2h");
+        }
+        if (page == null || pageSize == null || page < 1 || pageSize < 1 || pageSize > 100) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "page must be at least 1 and pageSize must be between 1 and 100");
+        }
+        try {
+            Instant now = Instant.now();
+            Instant completedSince = timeframe == null
+                    ? now.atZone(ZoneOffset.systemDefault())
+                            .minus(properties.getPr().getMy().getCompleted().defaultTimeframe())
+                            .toInstant()
+                    : now.minus(timeframe);
+            return pullRequestService.getMyCompletedPullRequests(
+                    new PullRequestQuery(completedSince, page, pageSize));
+        } catch (DateTimeException | ArithmeticException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "timeframe or pagination is outside the supported range", e);
+        }
     }
 
     /**
@@ -103,7 +139,6 @@ public class PullRequestController {
      * Returns PR counts grouped by repository prefix rules from configuration.
      * Each group contains per-repository breakdowns (assigned + review counts).
      * Repositories matching no configured prefix appear in an "Other" catch-all.
-     *
      * GET /api/dashboard/repository-groups
      */
     @GetMapping("/dashboard/repository-groups")

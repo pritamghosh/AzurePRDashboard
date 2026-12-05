@@ -1,12 +1,16 @@
 package io.github.pritamghosh.azuredashboard.service;
 
 import java.time.Instant;
+import java.time.Period;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import io.github.pritamghosh.azuredashboard.client.AzureDevOpsClient;
+import io.github.pritamghosh.azuredashboard.client.AzureDevOpsClient.PolicyEvaluation;
 import io.github.pritamghosh.azuredashboard.client.PullRequestSearchCriteria;
 import io.github.pritamghosh.azuredashboard.client.model.AzurePullRequest;
 import io.github.pritamghosh.azuredashboard.config.AzureDevOpsProperties;
@@ -15,13 +19,13 @@ import io.github.pritamghosh.azuredashboard.context.CurrentUserContext;
 import io.github.pritamghosh.azuredashboard.model.DashboardSummaryDto;
 import io.github.pritamghosh.azuredashboard.model.PolicyEvaluationDto;
 import io.github.pritamghosh.azuredashboard.model.PullRequestDto;
+import io.github.pritamghosh.azuredashboard.model.PullRequestPage;
+import io.github.pritamghosh.azuredashboard.model.PullRequestQuery;
 import io.github.pritamghosh.azuredashboard.model.RepositoryCountDto;
 import io.github.pritamghosh.azuredashboard.model.RepositoryGroupDto;
+import io.github.pritamghosh.azuredashboard.model.RepositoryGroupSummaryDto;
 import io.github.pritamghosh.azuredashboard.model.ReviewerDto;
 import io.github.pritamghosh.azuredashboard.model.WorkItemDto;
-import io.github.pritamghosh.azuredashboard.client.AzureDevOpsClient.PolicyEvaluation;
-import io.github.pritamghosh.azuredashboard.model.PolicyEvaluationDto;
-import io.github.pritamghosh.azuredashboard.model.RepositoryGroupSummaryDto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
@@ -60,6 +64,26 @@ public class PullRequestService {
                 .block();
     }
 
+    /**
+     * Returns pull requests created by the authenticated user and completed since the cutoff.
+     */
+    public PullRequestPage getMyCompletedPullRequests(PullRequestQuery query) {
+        String userId = userContext.getUserId();
+        GroupAccumulator.CompletedPullRequestBatch batch = getCompletedPullRequestPage(userId, query);
+        List<PullRequestDto> matchingPullRequests = batch.items().stream()
+                .filter(pr -> pr.getClosedDate() != null
+                        && !Instant.parse(pr.getClosedDate()).isBefore(query.completedSince()))
+                .sorted(Comparator.comparing((AzurePullRequest pr) -> Instant.parse(pr.getClosedDate()))
+                        .reversed())
+                .map(pr -> toDto(pr, userId))
+                .toList();
+        return new PullRequestPage(
+                matchingPullRequests,
+                query.page(),
+                query.pageSize(),
+                batch.hasNext());
+    }
+
     public List<PullRequestDto> getReviewPullRequests() {
         String userId = userContext.getUserId();
         PullRequestSearchCriteria criteria = PullRequestSearchCriteria.builder()
@@ -73,13 +97,28 @@ public class PullRequestService {
 
     public DashboardSummaryDto getSummary() {
         String userId = userContext.getUserId();
+        Period completedTimeframe = props.getPr().getMy().getCompleted().defaultTimeframe();
+        Instant now = Instant.now();
+        Instant completedSince = now.atZone(ZoneOffset.systemDefault()).minus(completedTimeframe).toInstant();
         Mono<List<AzurePullRequest>> assignedMono = client.getPullRequests(
                 PullRequestSearchCriteria.builder().creatorId(userId).status("active").build());
         Mono<List<AzurePullRequest>> reviewMono = client.getPullRequests(
                 PullRequestSearchCriteria.builder().reviewerId(userId).status("active").build());
+        Mono<List<AzurePullRequest>> completedMono = client.getPullRequests(
+                PullRequestSearchCriteria.builder()
+                        .creatorId(userId)
+                        .status("completed")
+                        .queryTimeRangeType("closed")
+                        .minTime(completedSince)
+                        .build());
 
-        return Mono.zip(assignedMono, reviewMono)
-                .map(t -> new DashboardSummaryDto(t.getT1().size(), t.getT2().size(), Instant.now()))
+        return Mono.zip(assignedMono, reviewMono, completedMono)
+                .map(t -> new DashboardSummaryDto(
+                        t.getT1().size(),
+                        t.getT3().size(),
+                        completedSince,
+                        t.getT2().size(),
+                        now))
                 .block();
     }
 
@@ -164,10 +203,10 @@ public class PullRequestService {
         // Build per-repository count map: repoName → [myCount, reviewCount]
         Map<String, int[]> repoCounts = new LinkedHashMap<>();
         for (AzurePullRequest pr : counts.mine()) {
-            repoCounts.computeIfAbsent(repoName(pr), k -> new int[2])[0]++;
+            repoCounts.computeIfAbsent(repoName(pr), _ -> new int[2])[0]++;
         }
         for (AzurePullRequest pr : counts.review()) {
-            repoCounts.computeIfAbsent(repoName(pr), k -> new int[2])[1]++;
+            repoCounts.computeIfAbsent(repoName(pr), _ -> new int[2])[1]++;
         }
 
         List<RepositoryGroupConfig> groupConfigs = props.getRepositoryGroups();
@@ -211,6 +250,29 @@ public class PullRequestService {
                 : "Unknown";
     }
 
+    private GroupAccumulator.CompletedPullRequestBatch getCompletedPullRequestPage(
+            String userId, PullRequestQuery query) {
+        int pageSize = query.pageSize();
+        int skip = Math.toIntExact((long) (query.page() - 1) * pageSize);
+        List<AzurePullRequest> pullRequests = fetchCompletedPullRequests(userId, skip, pageSize, query.completedSince());
+        boolean hasNext = pullRequests.size() == pageSize
+                && !fetchCompletedPullRequests(userId, Math.addExact(skip, pageSize), 1, query.completedSince()).isEmpty();
+        return new GroupAccumulator.CompletedPullRequestBatch(pullRequests, hasNext);
+    }
+
+    private List<AzurePullRequest> fetchCompletedPullRequests(
+            String userId, int skip, int top, Instant completedSince) {
+        return client.getPullRequests(PullRequestSearchCriteria.builder()
+                        .creatorId(userId)
+                        .status("completed")
+                        .queryTimeRangeType("closed")
+                        .minTime(completedSince)
+                        .top(top)
+                        .skip(skip)
+                        .build())
+                .block();
+    }
+
     /**
      * Returns the name of the first group whose prefixes contain a match for
      * the given repository name (case-insensitive startsWith).
@@ -226,10 +288,6 @@ public class PullRequestService {
             }
         }
         return null;
-    }
-
-    private List<PullRequestDto> toDtoList(List<AzurePullRequest> prs) {
-        return prs.stream().map(pr -> toDto(pr, null)).toList();
     }
 
     /**
@@ -250,7 +308,7 @@ public class PullRequestService {
 
         return PullRequestDto.of(
                 pr.getPullRequestId(), pr.getTitle(), repo, pr.getStatus(),
-                pr.getCreationDate(), author, url, reviewerType, group, mergeInfo);
+                pr.getCreationDate(), author, url, reviewerType, group, mergeInfo, pr.getClosedDate());
     }
 
     private PullRequestDto.MergeInfo buildMergeInfo(AzurePullRequest pr, String userId) {
@@ -380,6 +438,9 @@ public class PullRequestService {
                     .sorted((a, b) -> a.getRepositoryName().compareToIgnoreCase(b.getRepositoryName()))
                     .toList();
             return RepositoryGroupDto.of(name, myTotal, reviewTotal, sorted);
+        }
+
+        private record CompletedPullRequestBatch(List<AzurePullRequest> items, boolean hasNext) {
         }
     }
 }

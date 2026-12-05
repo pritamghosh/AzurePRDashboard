@@ -1,6 +1,5 @@
 package io.github.pritamghosh.azuredashboard.model;
 
-import lombok.AllArgsConstructor;
 import lombok.Getter;
 
 import java.util.List;
@@ -17,6 +16,7 @@ public class PullRequestDto {
     private String repositoryName;
     private String status;
     private String createdDate;
+    private String completedDate;
     private String author;
     private String url;
     private String reviewerType;
@@ -51,12 +51,21 @@ public class PullRequestDto {
     public static PullRequestDto of(int id, String title, String repositoryName, String status,
                                     String createdDate, String author, String url,
                                     String reviewerType, String group, MergeInfo mergeInfo) {
+        return of(id, title, repositoryName, status, createdDate, author, url,
+                reviewerType, group, mergeInfo, null);
+    }
+
+    public static PullRequestDto of(int id, String title, String repositoryName, String status,
+                                    String createdDate, String author, String url,
+                                    String reviewerType, String group, MergeInfo mergeInfo,
+                                    String completedDate) {
         PullRequestDto dto = new PullRequestDto();
         dto.id = id;
         dto.title = title;
         dto.repositoryName = repositoryName;
         dto.status = status;
         dto.createdDate = createdDate;
+        dto.completedDate = completedDate;
         dto.author = author;
         dto.url = url;
         dto.reviewerType = reviewerType;
@@ -75,24 +84,21 @@ public class PullRequestDto {
      *
      * myVote values:
      *   Approved | ApprovedWithSuggestions | WaitingForAuthor | Rejected | NoVote
+     *
+     * @param autoCompleteTransitionWorkItems when true, linked work items are automatically closed
+     *                                        on PR completion
+     * @param reviewers all reviewers on this PR (required first, then optional)
      */
-    @Getter
-    @AllArgsConstructor
-    public static class MergeInfo {
-        private final String mergeStatus;
-        private final boolean readyToMerge;
-        private final boolean draft;
-        private final String myVote;
-        private final String autoCompleteSetBy;
-        private final String autoCompleteMergeStrategy;
-        private final boolean autoCompleteDeleteSourceBranch;
-        /** When true, linked work items are automatically closed on PR completion. */
-        private final boolean autoCompleteTransitionWorkItems;
-        /**
-         * All reviewers on this PR (required first, then optional).
-         * Each entry carries displayName, vote, required flag and hasDeclined flag.
-         */
-        private final List<ReviewerDto> reviewers;
+    public record MergeInfo(
+            String mergeStatus,
+            boolean readyToMerge,
+            boolean draft,
+            String myVote,
+            String autoCompleteSetBy,
+            String autoCompleteMergeStrategy,
+            boolean autoCompleteDeleteSourceBranch,
+            boolean autoCompleteTransitionWorkItems,
+            List<ReviewerDto> reviewers) {
 
         public static MergeInfo empty() {
             return new MergeInfo("notSet", false, false, null, null, null, false, false, List.of());

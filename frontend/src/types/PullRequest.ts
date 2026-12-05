@@ -57,6 +57,7 @@ export interface PullRequest {
   repositoryName: string;
   status: string;
   createdDate: string;
+  completedDate: string | null;
   author: string;
   url: string;
   reviewerType: 'Required' | 'Optional' | null;
@@ -64,9 +65,19 @@ export interface PullRequest {
   mergeInfo: MergeInfo;
 }
 
+/** A page of pull requests returned by paginated endpoints. */
+export interface PullRequestPage {
+  items: PullRequest[];
+  page: number;
+  pageSize: number;
+  hasNext: boolean;
+}
+
 /** Represents the payload from /api/dashboard/summary */
 export interface DashboardSummary {
-  myCount: number;
+  myActiveCount: number;
+  myCompletedCount: number;
+  completedSince: string; // ISO-8601 timestamp
   reviewCount: number;
   lastRefreshed: string; // ISO-8601 date string
 }
@@ -97,4 +108,3 @@ export interface RepositoryGroupSummary {
   groups: RepositoryGroup[];
   ungrouped: RepositoryGroup | null;
 }
-

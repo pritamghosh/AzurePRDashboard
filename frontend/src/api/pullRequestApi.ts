@@ -1,5 +1,5 @@
 import axios from 'axios';
-import type { DashboardSummary, PolicyEvaluation, PullRequest, RepositoryGroupSummary, UserInfo, WorkItem } from '../types/PullRequest';
+import type { DashboardSummary, PolicyEvaluation, PullRequest, PullRequestPage, RepositoryGroupSummary, UserInfo, WorkItem } from '../types/PullRequest';
 
 /**
  * Axios instance pointing to the Spring Boot backend.
@@ -14,9 +14,15 @@ const api = axios.create({
   },
 });
 
-/** Fetches all active pull requests created by the authenticated user. */
-export const fetchMyPullRequests = (): Promise<PullRequest[]> =>
+/** Fetches active pull requests created by the authenticated user. */
+export const fetchMyActivePullRequests = (): Promise<PullRequest[]> =>
   api.get<PullRequest[]>('/api/pullrequests/mine').then((res) => res.data);
+
+/** Fetches completed pull requests created by the authenticated user. */
+export const fetchMyCompletedPullRequests = (
+  params?: { timeframe?: string; page?: number; pageSize?: number },
+): Promise<PullRequestPage> =>
+  api.get<PullRequestPage>('/api/pullrequests/mine/completed', { params }).then((res) => res.data);
 
 /** Fetches all active pull requests where the user is listed as a reviewer. */
 export const fetchReviewPullRequests = (): Promise<PullRequest[]> =>
@@ -52,4 +58,3 @@ export const fetchDashboardSummary = (): Promise<DashboardSummary> =>
  */
 export const fetchRepositoryGroupSummary = (): Promise<RepositoryGroupSummary> =>
   api.get<RepositoryGroupSummary>('/api/dashboard/repository-groups').then((res) => res.data);
-

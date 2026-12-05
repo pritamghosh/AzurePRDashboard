@@ -12,6 +12,7 @@ import PlayCircleIcon from '@mui/icons-material/PlayCircle';
 import LinkIcon from '@mui/icons-material/Link';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import PeopleAltIcon from '@mui/icons-material/PeopleAlt';
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import type { PolicyEvaluation, PullRequest, WorkItem } from '../types/PullRequest';
 import { fetchPolicyEvaluations, fetchWorkItems } from '../api/pullRequestApi';
 import PRMergeStatusBadge from './PRMergeStatusBadge';
@@ -22,6 +23,7 @@ interface PRInfoCellProps {
   refreshing?: boolean;
   /** When true, shows the refresh button inside this cell (for tables without a separate refresh column). */
   showRefreshButton?: boolean;
+  detailsIcon?: 'reviewers' | 'info';
 }
 
 /**
@@ -36,7 +38,7 @@ interface PRInfoCellProps {
  *   [StatusIcon] [AC-icon?] [WorkItemCount?]   [RefreshButton?]
  */
 const PRInfoCell: React.FC<PRInfoCellProps> = ({
-  pr, onRefresh, refreshing = false, showRefreshButton = false,
+  pr, onRefresh, refreshing = false, showRefreshButton = false, detailsIcon = 'reviewers',
 }) => {
   const [workItems,        setWorkItems]        = useState<WorkItem[] | null>(null);
   const [workItemsLoading, setWorkItemsLoading] = useState(false);
@@ -64,19 +66,17 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
 
   const workItemCount = workItems?.length ?? 0;
   const autoComplete  = pr.mergeInfo.autoCompleteSetBy;
-
-  // Reviewer summary for the inline chip
-  const reviewers       = pr.mergeInfo.reviewers ?? [];
-  const required        = reviewers.filter((r) => r.required);
-  const approvedRequired = required.filter((r) => r.vote === 'Approved' || r.vote === 'ApprovedWithSuggestions').length;
-  const totalRequired   = required.length;
-  const reviewerChipColor = totalRequired === 0
-    ? ('default' as const)
-    : approvedRequired === totalRequired
-      ? ('success' as const)
-      : required.some((r) => r.vote === 'Rejected')
-        ? ('error' as const)
-        : ('warning' as const);
+  const required = (pr.mergeInfo.reviewers ?? []).filter((reviewer) => reviewer.required);
+  const approvedRequired = required.filter(
+    (reviewer) => reviewer.vote === 'Approved' || reviewer.vote === 'ApprovedWithSuggestions',
+  ).length;
+  const reviewerChipColor = required.length === 0
+    ? 'default'
+    : approvedRequired === required.length
+      ? 'success'
+      : required.some((reviewer) => reviewer.vote === 'Rejected')
+        ? 'error'
+        : 'warning';
 
   const handleOpenPopover = (e: React.MouseEvent<HTMLElement>) => {
     e.stopPropagation();
@@ -90,6 +90,8 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
       <PRMergeStatusBadge
         mergeInfo={pr.mergeInfo}
         prId={pr.id}
+        showStatusIcon={pr.status.toLowerCase() !== 'completed'}
+        isCompleted={pr.status.toLowerCase() === 'completed'}
         preloadedPolicies={policies}
         preloadedWorkItems={workItems}
         onRefresh={onRefresh}
@@ -144,18 +146,25 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
         </Tooltip>
       )}
 
-      {/* ── Reviewer summary chip — click opens same popover ── */}
-      {totalRequired > 0 && (
-        <Tooltip
-          title={`Required reviewers: ${approvedRequired}/${totalRequired} approved`}
-          placement="top"
-        >
+      {detailsIcon === 'info' ? (
+        <Tooltip title="PR details" placement="top">
+          <IconButton
+            size="small"
+            onClick={handleOpenPopover}
+            aria-label="View PR details"
+            sx={{ p: 0.25, flexShrink: 0 }}
+          >
+            <InfoOutlinedIcon sx={{ fontSize: 18, color: 'text.secondary' }} />
+          </IconButton>
+        </Tooltip>
+      ) : required.length > 0 ? (
+        <Tooltip title={`Required reviewers: ${approvedRequired}/${required.length} approved`} placement="top">
           <Chip
             icon={<PeopleAltIcon sx={{ fontSize: '14px !important' }} />}
-            label={`${approvedRequired}/${totalRequired}`}
+            label={`${approvedRequired}/${required.length}`}
             size="small"
             color={reviewerChipColor}
-            variant={approvedRequired === totalRequired ? 'filled' : 'outlined'}
+            variant={approvedRequired === required.length ? 'filled' : 'outlined'}
             onClick={handleOpenPopover}
             sx={{
               height: 18,
@@ -168,7 +177,7 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
             }}
           />
         </Tooltip>
-      )}
+      ) : null}
 
       {/* ── Optional inline refresh button ── */}
       {showRefreshButton && onRefresh && (
@@ -192,4 +201,3 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
 };
 
 export default PRInfoCell;
-

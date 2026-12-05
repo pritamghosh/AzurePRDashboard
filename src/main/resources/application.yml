@@ -5,15 +5,16 @@ spring:
   application:
     name: azure-dashboard
   profiles:
-    active: local
-
-  # Allows the application to import additional config files.
-  # application-local.yml is gitignored and holds the real PAT.
-  config:
-    import: "optional:classpath:application-local.yml"
+    active:
 
 azure:
   devops:
+    pr:
+      my:
+        completed:
+          default-timeframe: P6M
+          default-page: 1
+          default-page-size: 20
     # ⚠ Do NOT put your real PAT here — use application-local.yml or azuredashboard.ps1 instead.
     pat: ""
     # ⚠ Set organization and project in azuredashboard.ps1 or application-local.yml
@@ -59,4 +60,3 @@ logging:
     io.github.pritamghosh.azuredashboard: info
     # Set to DEBUG during development to see WebClient request/response details
     # org.springframework.web.reactive.function.client: DEBUG
-

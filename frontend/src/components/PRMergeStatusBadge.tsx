@@ -28,6 +28,8 @@ import { fetchPolicyEvaluations, fetchWorkItems } from '../api/pullRequestApi';
 interface PRMergeStatusBadgeProps {
   mergeInfo: MergeInfo;
   prId: number;
+  showStatusIcon?: boolean;
+  isCompleted?: boolean;
   preloadedPolicies?: PolicyEvaluation[] | null;
   preloadedWorkItems?: WorkItem[] | null;
   onRefresh?: () => void;
@@ -60,6 +62,8 @@ interface PRMergeStatusBadgeProps {
  */
 const PRMergeStatusBadge: React.FC<PRMergeStatusBadgeProps> = ({
   mergeInfo, prId,
+  showStatusIcon = true,
+  isCompleted = false,
   preloadedPolicies, preloadedWorkItems,
   onRefresh, refreshing = false,
   controlledAnchor, onBadgeClick, onBadgeClose,
@@ -134,18 +138,20 @@ const PRMergeStatusBadge: React.FC<PRMergeStatusBadgeProps> = ({
 
   return (
     <>
-      <Tooltip title={tooltip} placement="top">
-        <IconButton
-          size="small"
-          onClick={handleStatusIconClick}
-          sx={{ p: 0.25 }}
-          aria-describedby={badgeId}
-        >
-          {refreshing
-            ? <CircularProgress size={16} />
-            : <BadgeIcon sx={{ fontSize: 18, color }} />}
-        </IconButton>
-      </Tooltip>
+      {showStatusIcon && (
+        <Tooltip title={tooltip} placement="top">
+          <IconButton
+            size="small"
+            onClick={handleStatusIconClick}
+            sx={{ p: 0.25 }}
+            aria-describedby={badgeId}
+          >
+            {refreshing
+              ? <CircularProgress size={16} />
+              : <BadgeIcon sx={{ fontSize: 18, color }} />}
+          </IconButton>
+        </Tooltip>
+      )}
 
       <Popover
         id={badgeId}
@@ -157,28 +163,30 @@ const PRMergeStatusBadge: React.FC<PRMergeStatusBadgeProps> = ({
         onClick={(e) => e.stopPropagation()}
         slotProps={{ paper: { sx: { width: 400, p: 0, borderRadius: 2 } } }}
       >
-        {/* ── Header ──────────────────────────────────── */}
         <Box
           sx={{
             px: 2, py: 1.5,
-            bgcolor: effectiveMergeInfo.readyToMerge ? 'success.50' : 'grey.100',
+            bgcolor: isCompleted || effectiveMergeInfo.readyToMerge ? 'success.50' : 'grey.100',
             display: 'flex', alignItems: 'center', justifyContent: 'space-between',
           }}
         >
           <Box display="flex" alignItems="center" gap={1}>
-            <BadgeIcon sx={{ color, fontSize: 20 }} />
+            {isCompleted
+              ? <CheckCircleIcon sx={{ color: 'success.main', fontSize: 20 }} />
+              : <BadgeIcon sx={{ color, fontSize: 20 }} />}
             <Box>
               <Typography fontWeight={700} variant="body2" lineHeight={1.2}>
-                {effectiveMergeInfo.readyToMerge ? 'Ready to Merge' : 'Not Ready to Merge'}
+                {isCompleted
+                  ? 'Merged'
+                  : effectiveMergeInfo.readyToMerge ? 'Ready to Merge' : 'Not Ready to Merge'}
               </Typography>
-              {effectiveMergeInfo.draft && (
+              {!isCompleted && effectiveMergeInfo.draft && (
                 <Chip label="Draft" size="small" variant="outlined"
                   sx={{ mt: 0.25, fontSize: '0.65rem', height: 18 }} />
               )}
             </Box>
           </Box>
 
-          {/* Refresh button only — work-item count is shown in the PRInfoCell column */}
           {onRefresh && (
             <Tooltip title="Refresh this PR">
               <IconButton size="small" onClick={handleRefresh} disabled={refreshing} sx={{ p: 0.25, ml: 2 }}>
@@ -195,26 +203,29 @@ const PRMergeStatusBadge: React.FC<PRMergeStatusBadgeProps> = ({
         {/* ── Body ────────────────────────────────────── */}
         <Box sx={{ px: 2, py: 1.5 }}>
 
-          {/* Merge policy */}
-          <Row label="Merge policy" value={formatMergeStatus(effectiveMergeInfo.mergeStatus)}
-            valueColor={mergeStatusColor(effectiveMergeInfo.mergeStatus)} />
+          {showStatusIcon && (
+            <>
+              <Row label="Merge policy" value={formatMergeStatus(effectiveMergeInfo.mergeStatus)}
+                valueColor={mergeStatusColor(effectiveMergeInfo.mergeStatus)} />
+              <Divider sx={{ my: 1 }} />
+            </>
+          )}
 
           {/* My Vote */}
           {effectiveMergeInfo.myVote && (
             <>
-              <Divider sx={{ my: 1 }} />
               <SectionLabel>My Vote</SectionLabel>
               <Box display="flex" alignItems="center" gap={1} mt={0.5}>
                 {voteIcon(effectiveMergeInfo.myVote)}
                 <Typography variant="body2">{formatVote(effectiveMergeInfo.myVote)}</Typography>
               </Box>
+              <Divider sx={{ my: 1 }} />
             </>
           )}
 
           {/* Reviewers */}
           {effectiveMergeInfo.reviewers && effectiveMergeInfo.reviewers.length > 0 && (
             <>
-              <Divider sx={{ my: 1 }} />
               <Box display="flex" alignItems="center" gap={0.75} mb={0.5}>
                 <PeopleAltIcon sx={{ fontSize: 13, color: 'text.secondary' }} />
                 <SectionLabel>Reviewers</SectionLabel>
@@ -227,11 +238,11 @@ const PRMergeStatusBadge: React.FC<PRMergeStatusBadgeProps> = ({
                 label="Optional"
                 reviewers={effectiveMergeInfo.reviewers.filter((r) => !r.required)}
               />
+              <Divider sx={{ my: 1 }} />
             </>
           )}
 
           {/* Linked work items */}
-          <Divider sx={{ my: 1 }} />
           <SectionLabel>Linked Work Items</SectionLabel>
           {workItemsLoading && (
             <Box display="flex" alignItems="center" gap={1} mt={0.5}>
@@ -283,8 +294,9 @@ const PRMergeStatusBadge: React.FC<PRMergeStatusBadgeProps> = ({
             </Box>
           )}
 
-          {/* Branch policies */}
           <Divider sx={{ my: 1 }} />
+
+          {/* Branch policies */}
           <SectionLabel>Branch Policies</SectionLabel>
           {policiesLoading && (
             <Box display="flex" alignItems="center" gap={1} mt={0.5}>
@@ -318,8 +330,9 @@ const PRMergeStatusBadge: React.FC<PRMergeStatusBadgeProps> = ({
             </Box>
           )}
 
-          {/* Auto-complete */}
           <Divider sx={{ my: 1 }} />
+
+          {/* Auto-complete */}
           <SectionLabel>Auto-Complete</SectionLabel>
           {mergeInfo.autoCompleteSetBy ? (
             <Box mt={0.5}>
@@ -518,4 +531,3 @@ function formatMergeStrategy(strategy: string | null) {
 }
 
 export default PRMergeStatusBadge;
-

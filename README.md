@@ -29,9 +29,10 @@ Built with **Spring Boot 4.0.6** (backend) and **React + TypeScript + Material U
 │   │         React App  (MUI + TypeScript)                   │  │
 │   │                                                         │  │
 │   │  ┌───────────────┐  ┌───────────────┐  ┌────────────┐  │  │
-│   │  │ SummaryCards  │  │ AssignedPRs   │  │ ReviewPRs  │  │  │
+│   │  │ SummaryCards  │  │ My PRs Table  │  │ ReviewPRs  │  │  │
 │   │  │ (counts +     │  │ Table         │  │ Table      │  │  │
-│   │  │  last refresh)│  │ (my PRs)      │  │ (review)   │  │  │
+│   │  │  last refresh)│  │ (active +     │  │ (review)   │  │  │
+│   │  │               │  │ completed)    │  │            │  │  │
 │   │  └───────────────┘  └───────────────┘  └────────────┘  │  │
 │   │                         │ Axios /api/*                  │  │
 │   └─────────────────────────┼───────────────────────────────┘  │
@@ -43,7 +44,8 @@ Built with **Spring Boot 4.0.6** (backend) and **React + TypeScript + Material U
 │                             │                                   │
 │   ┌─────────────────────────▼───────────────────────────────┐  │
 │   │             PullRequestController                        │  │
-│   │   GET /api/pullrequests/assigned                        │  │
+│   │   GET /api/pullrequests/mine                            │  │
+│   │   GET /api/pullrequests/mine/completed                  │  │
 │   │   GET /api/pullrequests/review                          │  │
 │   │   GET /api/dashboard/summary                            │  │
 │   └─────────────────────────┬───────────────────────────────┘  │
@@ -105,8 +107,8 @@ AzureDashboard/
 │       ├── types/
 │       │   └── PullRequest.ts          ← Shared TypeScript interfaces
 │       └── components/
-│           ├── SummaryCards.tsx        ← Top 3 stat cards
-│           ├── AssignedPRsTable.tsx    ← Table: PRs I authored
+│           ├── SummaryCards.tsx        ← Active, completed, review counts + refresh time
+│           ├── PullRequestsTable.tsx   ← Shared table: my active and completed PRs
 │           └── ReviewPRsTable.tsx      ← Table: PRs awaiting my review
 │
 ├── src/
@@ -321,10 +323,15 @@ All endpoints return JSON. Base URL: `http://localhost:8080`
 
 | Endpoint | Description | Response |
 |----------|-------------|----------|
-| `GET /api/pullrequests/assigned` | Active PRs created by you | `[{id, title, repositoryName, status, createdDate, author, url}]` |
+| `GET /api/pullrequests/mine` | Active PRs created by you | `[{id, title, repositoryName, status, createdDate, author, url}]` |
+| `GET /api/pullrequests/mine/completed?page=1&pageSize=20` | Your PRs completed within the configured lookback period; page numbers are 1-based and `pageSize` is 1–100 | `{items, page, pageSize, hasNext}` |
 | `GET /api/pullrequests/review` | Active PRs awaiting your review | Same shape as above |
-| `GET /api/dashboard/summary` | PR counts and last refresh time | `{assignedCount, reviewCount, lastRefreshed}` |
+| `GET /api/dashboard/summary` | Active, completed-since-cutoff, and review counts plus last refresh time | `{myActiveCount, myCompletedCount, completedSince, reviewCount, lastRefreshed}` |
 | `GET /actuator/health` | Spring Boot health check | `{status: "UP"}` |
+
+The completed-PR endpoint defaults to `P6M` (six calendar months), page `1`, and `pageSize=20`, configurable with `azure.devops.pr.my.completed.default-timeframe`, `azure.devops.pr.my.completed.default-page`, and `azure.devops.pr.my.completed.default-page-size` in `application.yml`. An explicit `timeframe` query parameter accepts Spring Boot duration units, for example `30d` (days), `30m` (minutes), or `2h` (hours); `m` means minutes. `pageSize` must be between 1 and 100.
+
+The dashboard's **My Completed Pull Requests** tab uses this paginated endpoint and provides previous/next and page-size controls. The Azure DevOps query filters by close time using `searchCriteria.queryTimeRangeType=closed` and `searchCriteria.minTime`; the response returns `hasNext` because the Azure DevOps API does not provide a global total for the paginated results.
 
 ---
 
@@ -405,4 +412,3 @@ The React frontend requires no changes — it calls the backend which reads conf
 4. Add endpoints to a new `StoryController` (or extend `PullRequestController`)
 5. Add a new `StoryTable.tsx` component in `frontend/src/components/`
 6. Wire it up in `App.tsx`
-

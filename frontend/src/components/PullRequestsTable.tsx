@@ -2,10 +2,13 @@ import React from 'react';
 import {
   Alert,
   Box,
+  Button,
   Chip,
   CircularProgress,
   Link,
+  MenuItem,
   Paper,
+  Select,
   Table,
   TableBody,
   TableCell,
@@ -13,26 +16,47 @@ import {
   TableHead,
   TableRow,
   TableSortLabel,
-} from '@mui/material';import type { PullRequest } from '../types/PullRequest';
+  Typography,
+} from '@mui/material';
+import type { PullRequest } from '../types/PullRequest';
 import { usePRFilter, type SortField } from '../hooks/usePRFilter';
 import PRFilterBar from './PRFilterBar';
 import PRInfoCell from './PRInfoCell';
 
-interface MyPRsTableProps {
+interface PullRequestsTableProps {
   pullRequests: PullRequest[];
   loading: boolean;
   error: string | null;
   onRefreshPR: (id: number) => void;
   refreshingPRIds: Set<number>;
+  emptyMessage?: string;
+  hideStatusColumn?: boolean;
+  headerColor?: 'primary' | 'success';
+  detailsIcon?: 'reviewers' | 'info';
+  allowRefresh?: boolean;
+  pagination?: {
+    page: number;
+    rowsPerPage: number;
+    hasNext: boolean;
+    onPageChange: (pageIndex: number) => void;
+    onRowsPerPageChange: (rowsPerPage: number) => void;
+  };
 }
 
-/**
- * MyPRsTable – pull requests created by the current user.
- * Columns: Repository | Title | Status | Created | Link
- * Filtering: text search, group multi-select, repo multi-select.
- * Sorting: click any column header.
- */
-const MyPRsTable: React.FC<MyPRsTableProps> = ({ pullRequests, loading, error, onRefreshPR, refreshingPRIds }) => {
+/** Shared table for the authenticated user's active and completed pull requests. */
+const PullRequestsTable: React.FC<PullRequestsTableProps> = ({
+  pullRequests,
+  loading,
+  error,
+  onRefreshPR,
+  refreshingPRIds,
+  emptyMessage = 'No pull requests created by you.',
+  hideStatusColumn = false,
+  headerColor = 'primary',
+  detailsIcon = 'reviewers',
+  allowRefresh = true,
+  pagination,
+}) => {
   const {
     filtered,
     repositories,
@@ -54,17 +78,14 @@ const MyPRsTable: React.FC<MyPRsTableProps> = ({ pullRequests, loading, error, o
 
   return (
     <Box>
-      {/* Loading state */}
       {loading && (
         <Box display="flex" justifyContent="center" py={4}>
           <CircularProgress />
         </Box>
       )}
 
-      {/* Error state */}
       {!loading && error && <Alert severity="error">{error}</Alert>}
 
-      {/* Filter bar — only shown when there is data */}
       {!loading && !error && (
         <PRFilterBar
           searchText={searchText}
@@ -80,22 +101,51 @@ const MyPRsTable: React.FC<MyPRsTableProps> = ({ pullRequests, loading, error, o
         />
       )}
 
-      {/* Empty state */}
       {!loading && !error && pullRequests.length === 0 && (
-        <Alert severity="info">No pull requests created by you.</Alert>
+        <Alert severity="info">{emptyMessage}</Alert>
       )}
 
-      {/* No filter results */}
       {!loading && !error && pullRequests.length > 0 && filtered.length === 0 && (
         <Alert severity="warning">No pull requests match your filter criteria.</Alert>
       )}
 
-      {/* Data table */}
+      {!loading && !error && pagination && (
+        <Box display="flex" justifyContent="flex-end" alignItems="center" gap={1} mb={1}>
+          <Typography variant="body2">Rows per page</Typography>
+          <Select
+            size="small"
+            value={pagination.rowsPerPage}
+            onChange={(event) => pagination.onRowsPerPageChange(Number(event.target.value))}
+            inputProps={{ 'aria-label': 'Rows per page' }}
+          >
+            {[10, 20, 50, 100, pagination.rowsPerPage]
+              .filter((size, index, sizes) => sizes.indexOf(size) === index)
+              .sort((a, b) => a - b)
+              .map((size) => <MenuItem key={size} value={size}>{size}</MenuItem>)}
+          </Select>
+          <Typography variant="body2">Page {pagination.page + 1}</Typography>
+          <Button
+            size="small"
+            disabled={pagination.page === 0}
+            onClick={() => pagination.onPageChange(pagination.page - 1)}
+          >
+            Previous
+          </Button>
+          <Button
+            size="small"
+            disabled={!pagination.hasNext}
+            onClick={() => pagination.onPageChange(pagination.page + 1)}
+          >
+            Next
+          </Button>
+        </Box>
+      )}
+
       {!loading && !error && filtered.length > 0 && (
         <TableContainer component={Paper} elevation={2}>
           <Table size="small">
             <TableHead>
-              <TableRow sx={{ bgcolor: 'primary.main' }}>
+              <TableRow sx={{ bgcolor: `${headerColor}.main` }}>
                 <TableCell sx={{ color: 'white', fontWeight: 700 }}>
                   <TableSortLabel sx={{ color: 'white !important', '& .MuiTableSortLabel-icon': { color: 'white !important' } }} {...sortProps('repositoryName')}>
                     Repository
@@ -106,18 +156,26 @@ const MyPRsTable: React.FC<MyPRsTableProps> = ({ pullRequests, loading, error, o
                     Title
                   </TableSortLabel>
                 </TableCell>
-                <TableCell sx={{ color: 'white', fontWeight: 700 }}>
-                  <TableSortLabel sx={{ color: 'white !important', '& .MuiTableSortLabel-icon': { color: 'white !important' } }} {...sortProps('status')}>
-                    Status
-                  </TableSortLabel>
-                </TableCell>
+                {!hideStatusColumn && (
+                  <TableCell sx={{ color: 'white', fontWeight: 700 }}>
+                    <TableSortLabel sx={{ color: 'white !important', '& .MuiTableSortLabel-icon': { color: 'white !important' } }} {...sortProps('status')}>
+                      Status
+                    </TableSortLabel>
+                  </TableCell>
+                )}
                 <TableCell sx={{ color: 'white', fontWeight: 700 }}>
                   <TableSortLabel sx={{ color: 'white !important', '& .MuiTableSortLabel-icon': { color: 'white !important' } }} {...sortProps('createdDate')}>
                     Created
                   </TableSortLabel>
                 </TableCell>
+                {hideStatusColumn && (
+                  <TableCell sx={{ color: 'white', fontWeight: 700 }}>
+                    <TableSortLabel sx={{ color: 'white !important', '& .MuiTableSortLabel-icon': { color: 'white !important' } }} {...sortProps('completedDate')}>
+                      Completed
+                    </TableSortLabel>
+                  </TableCell>
+                )}
                 <TableCell sx={{ color: 'white', fontWeight: 700 }}>Link</TableCell>
-                <TableCell sx={{ color: 'white', fontWeight: 700 }}>My Role</TableCell>
                 <TableCell sx={{ color: 'white', fontWeight: 700 }} align="center">Info</TableCell>
               </TableRow>
             </TableHead>
@@ -126,10 +184,17 @@ const MyPRsTable: React.FC<MyPRsTableProps> = ({ pullRequests, loading, error, o
                 <TableRow key={pr.id} hover>
                   <TableCell>{pr.repositoryName}</TableCell>
                   <TableCell>{pr.title}</TableCell>
-                  <TableCell>
-                    <StatusChip status={pr.status} isDraft={pr.mergeInfo.draft} />
-                  </TableCell>
+                  {!hideStatusColumn && (
+                    <TableCell>
+                      <StatusChip status={pr.status} isDraft={pr.mergeInfo.draft} />
+                    </TableCell>
+                  )}
                   <TableCell>{new Date(pr.createdDate).toLocaleDateString()}</TableCell>
+                  {hideStatusColumn && (
+                    <TableCell>
+                      {pr.completedDate ? new Date(pr.completedDate).toLocaleDateString() : '—'}
+                    </TableCell>
+                  )}
                   <TableCell>
                     <Link
                       href={pr.url || undefined}
@@ -137,18 +202,16 @@ const MyPRsTable: React.FC<MyPRsTableProps> = ({ pullRequests, loading, error, o
                       rel="noopener noreferrer"
                       sx={pr.url ? {} : { pointerEvents: 'none', color: 'text.disabled' }}
                     >
-                      View PR #{pr.id}
+                      {pr.id}
                     </Link>
-                  </TableCell>
-                  <TableCell>
-                    <ReviewerTypeChip type={pr.reviewerType} />
                   </TableCell>
                   <TableCell align="center">
                     <PRInfoCell
                       pr={pr}
-                      onRefresh={() => onRefreshPR(pr.id)}
+                      onRefresh={allowRefresh ? () => onRefreshPR(pr.id) : undefined}
                       refreshing={refreshingPRIds.has(pr.id)}
-                      showRefreshButton
+                      showRefreshButton={allowRefresh}
+                      detailsIcon={detailsIcon}
                     />
                   </TableCell>
                 </TableRow>
@@ -181,15 +244,4 @@ const StatusChip: React.FC<{ status: string; isDraft?: boolean }> = ({ status, i
   return <Chip label={status} color={color} size="small" />;
 };
 
-const ReviewerTypeChip: React.FC<{ type: 'Required' | 'Optional' | null }> = ({ type }) =>
-  type ? (
-    <Chip
-      label={type}
-      size="small"
-      color={type === 'Required' ? 'error' : 'default'}
-      variant={type === 'Required' ? 'filled' : 'outlined'}
-    />
-  ) : null;
-
-export default MyPRsTable;
-
+export default PullRequestsTable;

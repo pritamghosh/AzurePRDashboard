@@ -48,7 +48,7 @@ interface RepositoryGroupWidgetProps {
   summary: RepositoryGroupSummary | null;
   loading: boolean;
   error: string | null;
-  myPRs: PullRequest[];
+  myActivePRs: PullRequest[];
   reviewPRs: PullRequest[];
   /** Called when the user refreshes an individual PR from inside the dialog. */
   onRefreshPR?: (id: number) => void;
@@ -57,7 +57,7 @@ interface RepositoryGroupWidgetProps {
 }
 
 const RepositoryGroupWidget: React.FC<RepositoryGroupWidgetProps> = ({
-  summary, loading, error, myPRs, reviewPRs,
+  summary, loading, error, myActivePRs, reviewPRs,
   onRefreshPR, refreshingPRIds: parentRefreshingIds = new Set(),
 }) => {
   const [expanded,  setExpanded]  = useState<Record<string, boolean>>({});
@@ -127,7 +127,7 @@ const RepositoryGroupWidget: React.FC<RepositoryGroupWidgetProps> = ({
           const isOpen      = expanded[group.groupName] ?? false;
           const isUngrouped = group.groupName === 'Other';
 
-          const groupMine   = myPRs.filter((pr) => pr.group === group.groupName);
+          const groupMine   = myActivePRs.filter((pr) => pr.group === group.groupName);
           const groupReview = reviewPRs.filter((pr) => pr.group === group.groupName);
           const groupAll = [
             ...new Map(
@@ -421,4 +421,3 @@ const ReviewerTypeChip: React.FC<{ type: 'Required' | 'Optional' | null }> = ({ 
   ) : null;
 
 export default RepositoryGroupWidget;
-

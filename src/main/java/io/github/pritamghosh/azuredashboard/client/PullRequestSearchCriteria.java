@@ -1,5 +1,7 @@
 package io.github.pritamghosh.azuredashboard.client;
 
+import java.time.Instant;
+
 import lombok.Builder;
 import lombok.Getter;
 
@@ -54,12 +56,16 @@ public class PullRequestSearchCriteria {
     /** Filter by source repository GUID (for cross-repo PRs). */
     private String sourceRepositoryId;
 
+    /** Selects which timestamp field to filter, such as "created" or "closed". */
+    private String queryTimeRangeType;
+
+    /** Lower bound for the selected timestamp field. */
+    private Instant minTime;
+
     /**
      * Maximum number of PRs to return.
-     * Defaults to 100.
      */
-    @Builder.Default
-    private Integer top = 100;
+    private Integer top;
 
     /** Number of results to skip (for pagination). */
     private Integer skip;
@@ -68,4 +74,3 @@ public class PullRequestSearchCriteria {
     @Builder.Default
     private Boolean includeLinks = Boolean.TRUE;
 }
-

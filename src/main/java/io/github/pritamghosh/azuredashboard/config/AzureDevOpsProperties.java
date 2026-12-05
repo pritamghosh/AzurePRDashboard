@@ -2,7 +2,9 @@ package io.github.pritamghosh.azuredashboard.config;
 
 import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
 
+import java.time.Period;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -46,6 +48,8 @@ public class AzureDevOpsProperties {
      */
     private boolean debugLogging = false;
 
+    private PullRequestProperties pr = new PullRequestProperties();
+
     /**
      * Optional repository grouping configuration.
      * Repositories are matched by prefix to a named group.
@@ -57,4 +61,18 @@ public class AzureDevOpsProperties {
      *       prefixes: ["borders-", "brd-"]
      */
     private List<RepositoryGroupConfig> repositoryGroups = new ArrayList<>();
+
+    @Data
+    public static class PullRequestProperties {
+        private MyPullRequestProperties my = new MyPullRequestProperties();
+    }
+
+    @Data
+    public static class MyPullRequestProperties {
+        private CompletedPullRequestProperties completed;
+    }
+
+    public record CompletedPullRequestProperties(
+            @DefaultValue("P6M") Period defaultTimeframe) {
+    }
 }

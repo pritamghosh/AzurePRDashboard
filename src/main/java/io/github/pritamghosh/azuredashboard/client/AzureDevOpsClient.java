@@ -305,6 +305,8 @@ public class AzureDevOpsClient {
         if (c.getTargetRefName()      != null) b.queryParam("searchCriteria.targetRefName",      c.getTargetRefName());
         if (c.getSourceRefName()      != null) b.queryParam("searchCriteria.sourceRefName",      c.getSourceRefName());
         if (c.getSourceRepositoryId() != null) b.queryParam("searchCriteria.sourceRepositoryId", c.getSourceRepositoryId());
+        if (c.getQueryTimeRangeType() != null) b.queryParam("searchCriteria.queryTimeRangeType", c.getQueryTimeRangeType());
+        if (c.getMinTime()            != null) b.queryParam("searchCriteria.minTime",            c.getMinTime());
         if (c.getTop()                != null) b.queryParam("$top",                              c.getTop());
         if (c.getSkip()               != null) b.queryParam("$skip",                             c.getSkip());
         if (c.getIncludeLinks()       != null) b.queryParam("searchCriteria.includeLinks",       c.getIncludeLinks());

@@ -22,6 +22,7 @@ public class AzurePullRequest {
     private String title;
     private String status;
     private String creationDate;
+    private String closedDate;
     private String mergeStatus;   // succeeded | conflicts | rejectedByPolicy | queued | notSet | failure
     @JsonAlias("isDraft")
     private boolean draft;

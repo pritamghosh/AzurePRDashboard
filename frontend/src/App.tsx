@@ -18,23 +18,25 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import DashboardIcon from '@mui/icons-material/Dashboard';
 import AssignmentIndIcon from '@mui/icons-material/AssignmentInd';
 import RateReviewIcon from '@mui/icons-material/RateReview';
+import TaskAltIcon from '@mui/icons-material/TaskAlt';
 
 import SummaryCards from './components/SummaryCards';
-import MyPRsTable from './components/MyPRsTable';
+import PullRequestsTable from './components/PullRequestsTable';
 import ReviewPRsTable from './components/ReviewPRsTable';
 import RepositoryGroupWidget from './components/RepositoryGroupWidget';
 import {
-  fetchMyPullRequests,
+  fetchMyActivePullRequests,
+  fetchMyCompletedPullRequests,
   fetchCurrentUser,
   fetchDashboardSummary,
   fetchPullRequestById,
   fetchRepositoryGroupSummary,
   fetchReviewPullRequests,
 } from './api/pullRequestApi';
-import type { DashboardSummary, PullRequest, RepositoryGroupSummary, UserInfo } from './types/PullRequest';
+import type { DashboardSummary, PullRequest, PullRequestPage, RepositoryGroupSummary, UserInfo } from './types/PullRequest';
 
 /** Wraps a tab label with a count badge. */
-const TabLabel: React.FC<{ label: string; count: number; loading: boolean; badgeColor?: 'primary' | 'warning' }> = ({
+const TabLabel: React.FC<{ label: string; count: number; loading: boolean; badgeColor?: 'primary' | 'warning' | 'success' }> = ({
   label,
   count,
   loading,
@@ -56,25 +58,40 @@ const App: React.FC = () => {
 
   const [currentUser, setCurrentUser] = useState<UserInfo | null>(null);
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
-  const [myPRs, setMyPRs] = useState<PullRequest[]>([]);
+  const [myActivePRs, setMyActivePRs] = useState<PullRequest[]>([]);
+  const [myCompletedPRPage, setMyCompletedPRPage] = useState<PullRequestPage | null>(null);
   const [reviewPRs, setReviewPRs] = useState<PullRequest[]>([]);
   const [groupSummary, setGroupSummary] = useState<RepositoryGroupSummary | null>(null);
 
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [myLoading, setMyLoading] = useState(false);
+  const [myCompletedLoading, setMyCompletedLoading] = useState(false);
   const [reviewLoading, setReviewLoading] = useState(false);
   const [groupLoading, setGroupLoading] = useState(false);
 
   const [myError, setMyError] = useState<string | null>(null);
+  const [myCompletedError, setMyCompletedError] = useState<string | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [groupError, setGroupError] = useState<string | null>(null);
 
   /** IDs of PRs currently being individually refreshed. */
   const [refreshingPRIds, setRefreshingPRIds] = useState<Set<number>>(new Set());
 
-  const isAnyLoading = summaryLoading || myLoading || reviewLoading || groupLoading;
+  const isAnyLoading = summaryLoading || myLoading || myCompletedLoading || reviewLoading || groupLoading;
 
   // ── Data fetching ──────────────────────────────────────────────────────
+  const loadCompletedPRs = useCallback((params?: { page?: number; pageSize?: number }) => {
+    setMyCompletedLoading(true);
+    setMyCompletedError(null);
+    fetchMyCompletedPullRequests(params)
+      .then(setMyCompletedPRPage)
+      .catch((err) => {
+        console.error('Completed PRs fetch failed:', err);
+        setMyCompletedError('Failed to load your completed pull requests.');
+      })
+      .finally(() => setMyCompletedLoading(false));
+  }, []);
+
   const loadAll = useCallback(() => {
     // Fetch user identity once — skip if already loaded
     if (!currentUser) {
@@ -91,13 +108,15 @@ const App: React.FC = () => {
 
     setMyLoading(true);
     setMyError(null);
-    fetchMyPullRequests()
-      .then(setMyPRs)
+    fetchMyActivePullRequests()
+      .then(setMyActivePRs)
       .catch((err) => {
         console.error('My PRs fetch failed:', err);
         setMyError('Failed to load your pull requests.');
       })
       .finally(() => setMyLoading(false));
+
+    loadCompletedPRs();
 
     setReviewLoading(true);
     setReviewError(null);
@@ -118,7 +137,16 @@ const App: React.FC = () => {
         setGroupError('Failed to load repository group summary.');
       })
       .finally(() => setGroupLoading(false));
-  }, []);
+  }, [loadCompletedPRs]);
+
+  const loadCompletedPage = (pageIndex: number) => {
+    if (!myCompletedPRPage) return;
+    loadCompletedPRs({ page: pageIndex + 1, pageSize: myCompletedPRPage.pageSize });
+  };
+
+  const changeCompletedPageSize = (pageSize: number) => {
+    loadCompletedPRs({ page: 1, pageSize });
+  };
 
   useEffect(() => {
     loadAll();
@@ -132,7 +160,10 @@ const App: React.FC = () => {
     setRefreshingPRIds((prev) => new Set(prev).add(id));
     try {
       const updated = await fetchPullRequestById(id);
-      setMyPRs((prev) => prev.map((pr) => pr.id === id ? updated : pr));
+      setMyActivePRs((prev) => prev.map((pr) => pr.id === id ? updated : pr));
+      setMyCompletedPRPage((prev) =>
+        prev ? { ...prev, items: prev.items.map((pr) => pr.id === id ? updated : pr) } : null,
+      );
       setReviewPRs((prev) => prev.map((pr) => pr.id === id ? updated : pr));
     } catch (err) {
       console.error(`Failed to refresh PR #${id}:`, err);
@@ -192,7 +223,7 @@ const App: React.FC = () => {
           summary={groupSummary}
           loading={groupLoading}
           error={groupError}
-          myPRs={myPRs}
+          myActivePRs={myActivePRs}
           reviewPRs={reviewPRs}
           onRefreshPR={refreshSinglePR}
           refreshingPRIds={refreshingPRIds}
@@ -211,7 +242,9 @@ const App: React.FC = () => {
               borderColor: 'divider',
               px: 2,
               '& .MuiTabs-indicator': {
-                backgroundColor: activeTab === 1 ? 'warning.main' : 'primary.main',
+                backgroundColor: activeTab === 1
+                  ? 'warning.main'
+                  : activeTab === 2 ? 'success.main' : 'primary.main',
               },
             }}
           >
@@ -220,8 +253,8 @@ const App: React.FC = () => {
               iconPosition="start"
               label={
                 <TabLabel
-                  label="My Pull Requests"
-                  count={myPRs.length}
+                  label="My Active Pull Requests"
+                  count={myActivePRs.length}
                   loading={myLoading}
                   badgeColor="primary"
                 />
@@ -253,13 +286,32 @@ const App: React.FC = () => {
                 '&.Mui-selected': { color: 'warning.main' },
               }}
             />
+            <Tab
+              icon={<TaskAltIcon fontSize="small" />}
+              iconPosition="start"
+              label={
+                <TabLabel
+                  label="My Completed Pull Requests"
+                  count={myCompletedPRPage?.items.length ?? 0}
+                  loading={myCompletedLoading}
+                  badgeColor="success"
+                />
+              }
+              sx={{
+                textTransform: 'none',
+                fontWeight: 600,
+                minHeight: 56,
+                color: 'text.secondary',
+                '&.Mui-selected': { color: 'success.main' },
+              }}
+            />
           </Tabs>
 
           {/* Tab panels */}
           <Box sx={{ p: 3 }}>
             {activeTab === 0 && (
-              <MyPRsTable
-                pullRequests={myPRs}
+              <PullRequestsTable
+                pullRequests={myActivePRs}
                 loading={myLoading}
                 error={myError}
                 onRefreshPR={refreshSinglePR}
@@ -273,6 +325,27 @@ const App: React.FC = () => {
                 error={reviewError}
                 onRefreshPR={refreshSinglePR}
                 refreshingPRIds={refreshingPRIds}
+              />
+            )}
+            {activeTab === 2 && (
+              <PullRequestsTable
+                pullRequests={myCompletedPRPage?.items ?? []}
+                loading={myCompletedLoading}
+                error={myCompletedError}
+                onRefreshPR={refreshSinglePR}
+                refreshingPRIds={refreshingPRIds}
+                emptyMessage="No completed pull requests found."
+                hideStatusColumn
+                headerColor="success"
+                detailsIcon="info"
+                allowRefresh={false}
+                pagination={myCompletedPRPage ? {
+                  page: myCompletedPRPage.page - 1,
+                  rowsPerPage: myCompletedPRPage.pageSize,
+                  hasNext: myCompletedPRPage.hasNext,
+                  onPageChange: loadCompletedPage,
+                  onRowsPerPageChange: changeCompletedPageSize,
+                } : undefined}
               />
             )}
           </Box>
@@ -293,4 +366,3 @@ const App: React.FC = () => {
 };
 
 export default App;
-
