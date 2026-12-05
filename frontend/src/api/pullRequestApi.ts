@@ -1,5 +1,5 @@
 import axios from 'axios';
-import type { DashboardSummary, DashboardSummarySelection, PolicyEvaluation, PullRequest, PullRequestPage, RepositoryGroupSummary, UiConfig, UserInfo, WorkItem } from '../types/PullRequest';
+import type { DashboardSummary, DashboardSummarySelection, PolicyEvaluation, PullRequest, PullRequestComments, PullRequestPage, RepositoryGroupSummary, UiConfig, UserInfo, WorkItem } from '../types/PullRequest';
 
 /**
  * Axios instance pointing to the Spring Boot backend.
@@ -34,6 +34,10 @@ export const fetchReviewPullRequests = (): Promise<PullRequest[]> =>
  */
 export const fetchPullRequestById = (id: number): Promise<PullRequest> =>
   api.get<PullRequest>(`/api/pullrequests/${id}`).then((res) => res.data);
+
+/** Fetches comment threads and status counts for a pull request. */
+export const fetchPullRequestComments = (id: number): Promise<PullRequestComments> =>
+  api.get<PullRequestComments>(`/api/pullrequests/${id}/comments`).then((res) => res.data);
 
 /** Returns work items linked to a PR — fetched lazily when the merge-status popover opens. */
 export const fetchWorkItems = (id: number): Promise<WorkItem[]> =>

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.github.pritamghosh.azuredashboard.client.model.AzurePullRequest;
 import io.github.pritamghosh.azuredashboard.client.model.AzurePullRequestResponse;
+import io.github.pritamghosh.azuredashboard.client.model.AzurePullRequestThread;
 import io.github.pritamghosh.azuredashboard.client.model.ConnectionData;
 import io.github.pritamghosh.azuredashboard.config.AzureDevOpsProperties;
 import io.github.pritamghosh.azuredashboard.model.WorkItemDto;
@@ -88,6 +89,21 @@ public class AzureDevOpsClient {
     }
 
     /**
+     * Fetches comment threads for a pull request.
+     * API: GET /{project}/_apis/git/repositories/{repoId}/pullRequests/{pullRequestId}/threads
+     */
+    public Mono<List<AzurePullRequestThread>> getPullRequestThreads(String repositoryId, int pullRequestId) {
+        return azureClient.get()
+                .uri(uriBuilder -> uriBuilder
+                        .path("/{project}/_apis/git/repositories/{repoId}/pullRequests/{prId}/threads")
+                        .queryParam("api-version", props.getApiVersion())
+                        .build(props.getProject(), repositoryId, pullRequestId))
+                .retrieve()
+                .bodyToMono(PullRequestThreadListResponse.class)
+                .map(response -> response.getValue() != null ? response.getValue() : List.of());
+    }
+
+    /**
      * Returns work items linked to a pull request, including title, type and state.
      *
      * <p>Step 1: GET /{project}/_apis/git/repositories/{repoId}/pullrequests/{prId}/workitems
@@ -147,6 +163,12 @@ public class AzureDevOpsClient {
     }
 
     // ── Work-item response types ────────────────────────────────────────────
+
+    @Getter @Setter @NoArgsConstructor
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private static class PullRequestThreadListResponse {
+        private List<AzurePullRequestThread> value;
+    }
 
     /** Wrapper for the PR → work-item refs endpoint. */
     @Getter @Setter @NoArgsConstructor

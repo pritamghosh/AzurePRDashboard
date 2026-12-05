@@ -80,6 +80,30 @@ export interface PullRequestPage {
   hasNext: boolean;
 }
 
+export interface PullRequestComment {
+  id: number;
+  content: string | null;
+  author: string;
+  parentCommentId: number | null;
+  deleted: boolean;
+  replies: PullRequestComment[];
+}
+
+export interface PullRequestCommentThread {
+  id: number;
+  status: string | null;
+  comments: PullRequestComment[];
+}
+
+export interface PullRequestComments {
+  totalComments: number;
+  activeThreads: number;
+  resolvedThreads: number;
+  fixedThreads: number;
+  closedThreads: number;
+  threads: PullRequestCommentThread[];
+}
+
 /** Represents the payload from /api/dashboard/summary */
 export interface DashboardSummary {
   myActiveCount: number;

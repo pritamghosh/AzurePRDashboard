@@ -12,6 +12,7 @@ import io.github.pritamghosh.azuredashboard.model.DashboardSummaryDto;
 import io.github.pritamghosh.azuredashboard.model.DashboardSummaryRequest;
 import io.github.pritamghosh.azuredashboard.model.PolicyEvaluationDto;
 import io.github.pritamghosh.azuredashboard.model.PullRequestDto;
+import io.github.pritamghosh.azuredashboard.model.PullRequestCommentsDto;
 import io.github.pritamghosh.azuredashboard.model.PullRequestPage;
 import io.github.pritamghosh.azuredashboard.model.PullRequestQuery;
 import io.github.pritamghosh.azuredashboard.model.RepositoryGroupSummaryDto;
@@ -110,6 +111,15 @@ public class PullRequestController {
     @GetMapping("/pullrequests/{id}")
     public Mono<PullRequestDto> refreshPullRequest(@PathVariable int id) {
         return pullRequestService.refreshPullRequest(id);
+    }
+
+    /**
+     * Returns comment threads, comment details, and thread status counts for a pull request.
+     * GET /api/pullrequests/{id}/comments
+     */
+    @GetMapping("/pullrequests/{id}/comments")
+    public Mono<PullRequestCommentsDto> getPullRequestComments(@PathVariable int id) {
+        return pullRequestService.getPullRequestComments(id);
     }
 
     /**

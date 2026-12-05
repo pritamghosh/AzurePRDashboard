@@ -12,9 +12,10 @@ import PlayCircleIcon from '@mui/icons-material/PlayCircle';
 import LinkIcon from '@mui/icons-material/Link';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import PeopleAltIcon from '@mui/icons-material/PeopleAlt';
+import CommentIcon from '@mui/icons-material/Comment';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
-import type { PolicyEvaluation, PullRequest, WorkItem } from '../types/PullRequest';
-import { fetchPolicyEvaluations, fetchWorkItems } from '../api/pullRequestApi';
+import type { PolicyEvaluation, PullRequest, PullRequestComments, WorkItem } from '../types/PullRequest';
+import { fetchPolicyEvaluations, fetchPullRequestComments, fetchWorkItems } from '../api/pullRequestApi';
 import PRMergeStatusBadge from './PRMergeStatusBadge';
 
 interface PRInfoCellProps {
@@ -43,9 +44,13 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
   const [workItems,        setWorkItems]        = useState<WorkItem[] | null>(null);
   const [workItemsLoading, setWorkItemsLoading] = useState(false);
   const [policies,         setPolicies]         = useState<PolicyEvaluation[] | null>(null);
+  const [comments,         setComments]         = useState<PullRequestComments | null>(null);
+  const [commentsLoading,  setCommentsLoading]  = useState(false);
+  const [commentsError,    setCommentsError]    = useState(false);
 
   // Controlled popover anchor — shared by status badge, AC icon, and link icon
   const [popoverAnchor, setPopoverAnchor] = useState<HTMLElement | null>(null);
+  const [commentsRefreshKey, setCommentsRefreshKey] = useState(0);
 
   // ── Eager fetch on mount ────────────────────────────────────────────────
   useEffect(() => {
@@ -63,6 +68,19 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
 
     return () => { alive = false; };
   }, [pr.id]);
+
+  useEffect(() => {
+    let alive = true;
+    setComments(null);
+    setCommentsError(false);
+    setCommentsLoading(true);
+    fetchPullRequestComments(pr.id)
+      .then((result) => { if (alive) setComments(result); })
+      .catch(() => { if (alive) setCommentsError(true); })
+      .finally(() => { if (alive) setCommentsLoading(false); });
+
+    return () => { alive = false; };
+  }, [pr.id, commentsRefreshKey]);
 
   const workItemCount = workItems?.length ?? 0;
   const autoComplete  = pr.mergeInfo.autoCompleteSetBy;
@@ -84,6 +102,10 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
     setPopoverAnchor(e.currentTarget);
   };
   const handleClosePopover = () => setPopoverAnchor(null);
+  const handleRefresh = () => {
+    setCommentsRefreshKey((key) => key + 1);
+    onRefresh?.();
+  };
 
   return (
     <Box display="flex" alignItems="center" gap={0.5} flexWrap="nowrap">
@@ -96,7 +118,10 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
         isCompleted={isCompleted}
         preloadedPolicies={policies}
         preloadedWorkItems={workItems}
-        onRefresh={onRefresh}
+        preloadedComments={comments}
+        commentsLoading={commentsLoading}
+        commentsError={commentsError}
+        onRefresh={handleRefresh}
         refreshing={refreshing}
         controlledAnchor={popoverAnchor}
         onBadgeClick={handleOpenPopover}
@@ -180,7 +205,55 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
             }}
           />
         </Tooltip>
+      ) : !comments || comments.totalComments === 0 ? (
+        <Tooltip title="PR details" placement="top">
+          <IconButton
+            size="small"
+            onClick={handleOpenPopover}
+            aria-label="View PR details"
+            sx={{ p: 0.25, ml: 0.5, flexShrink: 0 }}
+          >
+            <InfoOutlinedIcon sx={{ fontSize: 18, color: 'text.secondary' }} />
+          </IconButton>
+        </Tooltip>
       ) : null}
+
+      {comments && comments.totalComments > 0 && (
+        <Tooltip
+          title={`${comments.activeThreads} active / ${comments.totalComments} total comments — click for details`}
+          placement="top"
+        >
+          <Chip
+            icon={<CommentIcon sx={{ fontSize: '14px !important' }} />}
+            label={`${comments.activeThreads}/${comments.totalComments}`}
+            size="small"
+            color={
+              comments.activeThreads === 0
+                ? 'success'
+                : comments.activeThreads / comments.totalComments <= 0.3
+                  ? 'warning'
+                  : 'error'
+            }
+            variant={
+              comments.activeThreads === 0
+                || comments.activeThreads / comments.totalComments > 0.3
+                ? 'filled'
+                : 'outlined'
+            }
+            onClick={handleOpenPopover}
+            sx={{
+              height: 18,
+              fontSize: '0.6rem',
+              fontWeight: 700,
+              cursor: 'pointer',
+              flexShrink: 0,
+              ml: 0.5,
+              '& .MuiChip-label': { px: 0.5 },
+              '& .MuiChip-icon': { ml: 0.25 },
+            }}
+          />
+        </Tooltip>
+      )}
 
       {/* ── Optional inline refresh button ── */}
       {showRefreshButton && onRefresh && (
@@ -188,7 +261,7 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
           <span>
             <IconButton
               size="small"
-              onClick={(e) => { e.stopPropagation(); onRefresh(); }}
+              onClick={(e) => { e.stopPropagation(); handleRefresh(); }}
               disabled={refreshing}
               sx={{ p: 0.25, ml: 0.5, flexShrink: 0 }}
             >

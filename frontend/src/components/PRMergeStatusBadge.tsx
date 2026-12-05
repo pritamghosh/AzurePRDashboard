@@ -22,7 +22,7 @@ import PauseCircleIcon from '@mui/icons-material/PauseCircle';
 import EditNoteIcon from '@mui/icons-material/EditNote';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import PeopleAltIcon from '@mui/icons-material/PeopleAlt';
-import type { MergeInfo, PolicyEvaluation, ReviewerInfo, WorkItem } from '../types/PullRequest';
+import type { MergeInfo, PolicyEvaluation, PullRequestComments, ReviewerInfo, WorkItem } from '../types/PullRequest';
 import { fetchPolicyEvaluations, fetchWorkItems } from '../api/pullRequestApi';
 
 interface PRMergeStatusBadgeProps {
@@ -33,6 +33,9 @@ interface PRMergeStatusBadgeProps {
   isCompleted?: boolean;
   preloadedPolicies?: PolicyEvaluation[] | null;
   preloadedWorkItems?: WorkItem[] | null;
+  preloadedComments: PullRequestComments | null;
+  commentsLoading: boolean;
+  commentsError: boolean;
   onRefresh?: () => void;
   refreshing?: boolean;
   /**
@@ -65,7 +68,8 @@ const PRMergeStatusBadge: React.FC<PRMergeStatusBadgeProps> = ({
   mergeInfo, prId, targetBranch,
   showStatusIcon = true,
   isCompleted = false,
-  preloadedPolicies, preloadedWorkItems,
+  preloadedPolicies, preloadedWorkItems, preloadedComments,
+  commentsLoading, commentsError,
   onRefresh, refreshing = false,
   controlledAnchor, onBadgeClick, onBadgeClose,
 }) => {
@@ -74,7 +78,6 @@ const PRMergeStatusBadge: React.FC<PRMergeStatusBadgeProps> = ({
   const [workItemsLoading,  setWorkItemsLoading]  = useState(false);
   const [policies,          setPolicies]          = useState<PolicyEvaluation[] | null>(preloadedPolicies ?? null);
   const [policiesLoading,   setPoliciesLoading]   = useState(false);
-
   // Sync whenever the parent delivers (or clears) preloaded data
   useEffect(() => {
     if (preloadedPolicies !== undefined) setPolicies(preloadedPolicies);
@@ -222,6 +225,38 @@ const PRMergeStatusBadge: React.FC<PRMergeStatusBadgeProps> = ({
               <Divider sx={{ my: 1 }} />
             </>
           )}
+
+          {/* Comment thread counts */}
+          <SectionLabel>Comments</SectionLabel>
+          {commentsLoading && (
+            <Box display="flex" alignItems="center" gap={1} mt={0.5}>
+              <CircularProgress size={12} />
+              <Typography variant="caption" color="text.secondary">Loading comment counts…</Typography>
+            </Box>
+          )}
+          {commentsError && (
+            <Typography variant="caption" color="error" display="block" mt={0.5}>
+              Unable to load comment counts
+            </Typography>
+          )}
+          {!commentsLoading && !commentsError && preloadedComments && (
+            <Box mt={0.5}>
+              <Typography variant="caption" color="text.secondary" display="block" mb={0.5}>
+                {preloadedComments.totalComments} comments
+              </Typography>
+              <Box display="flex" flexWrap="wrap" gap={0.5}>
+                <Chip label={`Active ${preloadedComments.activeThreads}`} size="small" color="warning"
+                  sx={{ height: 20, fontSize: '0.65rem' }} />
+                <Chip label={`Resolved ${preloadedComments.resolvedThreads}`} size="small" color="info"
+                  sx={{ height: 20, fontSize: '0.65rem' }} />
+                <Chip label={`Fixed ${preloadedComments.fixedThreads}`} size="small" color="success"
+                  sx={{ height: 20, fontSize: '0.65rem' }} />
+                <Chip label={`Closed ${preloadedComments.closedThreads}`} size="small" variant="outlined"
+                  sx={{ height: 20, fontSize: '0.65rem' }} />
+              </Box>
+            </Box>
+          )}
+          <Divider sx={{ my: 1 }} />
 
           {/* Reviewers */}
           {effectiveMergeInfo.reviewers && effectiveMergeInfo.reviewers.length > 0 && (

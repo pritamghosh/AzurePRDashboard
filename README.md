@@ -335,6 +335,7 @@ All endpoints return JSON. Base URL: `http://localhost:8080`
 | `GET /api/pullrequests/mine` | Active PRs created by you | `[{id, title, repositoryName, targetBranch, status, createdDate, author, url}]` |
 | `GET /api/pullrequests/mine/completed?page=1&pageSize=20` | Your PRs completed within the configured lookback period; page numbers are 1-based and `pageSize` is 1–100 | `{items, page, pageSize, hasNext}` |
 | `GET /api/pullrequests/review` | Active PRs awaiting your review | Same shape as above |
+| `GET /api/pullrequests/{id}/comments` | Explicit text/code-change comment threads (system-generated events are excluded); `totalComments` counts threads with at least one non-deleted, nonblank explicit comment. Counts are shown beside the PR info and in its details popover, and refreshed with the PR | `{totalComments, activeThreads, resolvedThreads, fixedThreads, closedThreads, threads:[{id,status,comments:[{id,content,author,replies}]}]}` |
 | `GET /api/dashboard/summary?active=true&assigned=true&completed=false` | Selected active, assigned/review, and completed counts plus last refresh time | `{myActiveCount, myCompletedCount, completedSince, reviewCount, lastRefreshed}` |
 | `GET /api/ui-config` | UI feature flags loaded during startup | `{repositoryGroupsEnabled, completedPullRequestsEnabled}` |
 | `GET /actuator/health` | Spring Boot health check | `{status: "UP"}` |
