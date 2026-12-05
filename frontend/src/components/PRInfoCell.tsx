@@ -17,6 +17,7 @@ import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import type { PolicyEvaluation, PullRequest, PullRequestComments, WorkItem } from '../types/PullRequest';
 import { fetchPolicyEvaluations, fetchPullRequestComments, fetchWorkItems } from '../api/pullRequestApi';
 import PRMergeStatusBadge from './PRMergeStatusBadge';
+import PullRequestCommentsDrawer from './PullRequestCommentsDrawer';
 
 interface PRInfoCellProps {
   pr: PullRequest;
@@ -34,6 +35,7 @@ interface PRInfoCellProps {
  *   1. Policy evaluations — passed to PRMergeStatusBadge so the status icon
  *      updates immediately without waiting for the user to click.
  *   2. Linked work items — count shown inline; full list available in the popover.
+ *   3. Comment threads — counts shown inline and full conversations in the drawer.
  *
  * Visual layout (compact, all in one cell):
  *   [StatusIcon] [AC-icon?] [WorkItemCount?]   [RefreshButton?]
@@ -51,6 +53,7 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
   // Controlled popover anchor — shared by status badge, AC icon, and link icon
   const [popoverAnchor, setPopoverAnchor] = useState<HTMLElement | null>(null);
   const [commentsRefreshKey, setCommentsRefreshKey] = useState(0);
+  const [commentsDrawerOpen, setCommentsDrawerOpen] = useState(false);
 
   // ── Eager fetch on mount ────────────────────────────────────────────────
   useEffect(() => {
@@ -102,6 +105,7 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
     setPopoverAnchor(e.currentTarget);
   };
   const handleClosePopover = () => setPopoverAnchor(null);
+  const handleCommentStatusClick = () => setCommentsDrawerOpen(true);
   const handleRefresh = () => {
     setCommentsRefreshKey((key) => key + 1);
     onRefresh?.();
@@ -121,6 +125,7 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
         preloadedComments={comments}
         commentsLoading={commentsLoading}
         commentsError={commentsError}
+        onCommentStatusClick={handleCommentStatusClick}
         onRefresh={handleRefresh}
         refreshing={refreshing}
         controlledAnchor={popoverAnchor}
@@ -272,6 +277,15 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
           </span>
         </Tooltip>
       )}
+
+      <PullRequestCommentsDrawer
+        open={commentsDrawerOpen}
+        onClose={() => setCommentsDrawerOpen(false)}
+        pullRequest={pr}
+        comments={comments}
+        loading={commentsLoading}
+        error={commentsError}
+      />
     </Box>
   );
 };

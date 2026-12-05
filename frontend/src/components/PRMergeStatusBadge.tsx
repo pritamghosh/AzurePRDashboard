@@ -36,6 +36,7 @@ interface PRMergeStatusBadgeProps {
   preloadedComments: PullRequestComments | null;
   commentsLoading: boolean;
   commentsError: boolean;
+  onCommentStatusClick: () => void;
   onRefresh?: () => void;
   refreshing?: boolean;
   /**
@@ -69,7 +70,7 @@ const PRMergeStatusBadge: React.FC<PRMergeStatusBadgeProps> = ({
   showStatusIcon = true,
   isCompleted = false,
   preloadedPolicies, preloadedWorkItems, preloadedComments,
-  commentsLoading, commentsError,
+  commentsLoading, commentsError, onCommentStatusClick,
   onRefresh, refreshing = false,
   controlledAnchor, onBadgeClick, onBadgeClose,
 }) => {
@@ -131,6 +132,15 @@ const PRMergeStatusBadge: React.FC<PRMergeStatusBadgeProps> = ({
     } else {
       setInternalAnchor(null);
     }
+  };
+
+  const handleCommentStatusClick = () => {
+    if (isControlled) {
+      onBadgeClose?.();
+    } else {
+      setInternalAnchor(null);
+    }
+    onCommentStatusClick();
   };
 
   const handleRefresh = (e: React.MouseEvent) => {
@@ -246,12 +256,10 @@ const PRMergeStatusBadge: React.FC<PRMergeStatusBadgeProps> = ({
               </Typography>
               <Box display="flex" flexWrap="wrap" gap={0.5}>
                 <Chip label={`Active ${preloadedComments.activeThreads}`} size="small" color="warning"
+                  onClick={handleCommentStatusClick}
                   sx={{ height: 20, fontSize: '0.65rem' }} />
                 <Chip label={`Resolved ${preloadedComments.resolvedThreads}`} size="small" color="info"
-                  sx={{ height: 20, fontSize: '0.65rem' }} />
-                <Chip label={`Fixed ${preloadedComments.fixedThreads}`} size="small" color="success"
-                  sx={{ height: 20, fontSize: '0.65rem' }} />
-                <Chip label={`Closed ${preloadedComments.closedThreads}`} size="small" variant="outlined"
+                  onClick={handleCommentStatusClick}
                   sx={{ height: 20, fontSize: '0.65rem' }} />
               </Box>
             </Box>

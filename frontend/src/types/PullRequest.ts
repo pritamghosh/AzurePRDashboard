@@ -99,8 +99,6 @@ export interface PullRequestComments {
   totalComments: number;
   activeThreads: number;
   resolvedThreads: number;
-  fixedThreads: number;
-  closedThreads: number;
   threads: PullRequestCommentThread[];
 }
 

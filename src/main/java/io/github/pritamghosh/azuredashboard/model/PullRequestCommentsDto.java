@@ -6,8 +6,6 @@ public record PullRequestCommentsDto(
         int totalComments,
         int activeThreads,
         int resolvedThreads,
-        int fixedThreads,
-        int closedThreads,
         List<CommentThread> threads) {
 
     public record CommentThread(int id, String status, List<Comment> comments) {

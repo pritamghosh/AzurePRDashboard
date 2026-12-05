@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.Period;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -49,7 +50,6 @@ import reactor.core.publisher.Mono;
 @Service
 @RequiredArgsConstructor
 public class PullRequestService {
-
     private static final String PR_LINK_FORMAT = "https://%s.visualstudio.com/%s/_git/%s/pullrequest/%s";
 
     private final AzureDevOpsClient client;
@@ -358,10 +358,8 @@ public class PullRequestService {
         return new PullRequestCommentsDto(
                 totalComments,
                 countThreads(explicitCommentThreads, "active"),
-                countThreads(explicitCommentThreads, "resolved"),
-                countThreads(explicitCommentThreads, "fixed"),
-                countThreads(explicitCommentThreads, "closed"),
-                explicitCommentThreads.stream().map(this::toCommentThreadDto).toList());
+                countThreads(explicitCommentThreads, "resolved", "fixed", "closed"),
+                   explicitCommentThreads.stream().map(this::toCommentThreadDto).toList());
     }
 
     private List<AzurePullRequestThread.Comment> explicitComments(AzurePullRequestThread thread) {
@@ -377,14 +375,16 @@ public class PullRequestService {
         return "text".equalsIgnoreCase(comment.getCommentType());
     }
 
-    private int countThreads(List<AzurePullRequestThread> threads, String status) {
+    private int countThreads(List<AzurePullRequestThread> threads, String... statuses) {
         return (int) threads.stream()
-                .filter(thread -> status.equalsIgnoreCase(thread.getStatus()))
+                .filter(thread -> thread.getStatus() != null
+                        && Arrays.stream(statuses)
+                                .anyMatch(status -> status.equalsIgnoreCase(thread.getStatus())))
                 .count();
     }
 
     private PullRequestCommentsDto.CommentThread toCommentThreadDto(AzurePullRequestThread thread) {
-            List<AzurePullRequestThread.Comment> comments = explicitComments(thread);
+        List<AzurePullRequestThread.Comment> comments = explicitComments(thread);
         Set<Integer> commentIds = comments.stream()
                 .map(AzurePullRequestThread.Comment::getId)
                 .collect(Collectors.toSet());
