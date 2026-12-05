@@ -24,9 +24,10 @@ import io.github.pritamghosh.azuredashboard.config.RepositoryGroupConfig;
 import io.github.pritamghosh.azuredashboard.context.CurrentUserContext;
 import io.github.pritamghosh.azuredashboard.model.DashboardSummaryDto;
 import io.github.pritamghosh.azuredashboard.model.DashboardSummaryRequest;
+import io.github.pritamghosh.azuredashboard.model.AddPullRequestCommentRequest;
 import io.github.pritamghosh.azuredashboard.model.PolicyEvaluationDto;
-import io.github.pritamghosh.azuredashboard.model.PullRequestDto;
 import io.github.pritamghosh.azuredashboard.model.PullRequestCommentsDto;
+import io.github.pritamghosh.azuredashboard.model.PullRequestDto;
 import io.github.pritamghosh.azuredashboard.model.PullRequestPage;
 import io.github.pritamghosh.azuredashboard.model.PullRequestQuery;
 import io.github.pritamghosh.azuredashboard.model.RepositoryCountDto;
@@ -35,7 +36,6 @@ import io.github.pritamghosh.azuredashboard.model.RepositoryGroupSummaryDto;
 import io.github.pritamghosh.azuredashboard.model.ReviewerDto;
 import io.github.pritamghosh.azuredashboard.model.WorkItemDto;
 import lombok.RequiredArgsConstructor;
-import org.apache.commons.lang.StringUtils;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
 
@@ -153,11 +153,53 @@ public class PullRequestService {
                 .flatMap(pr -> {
                     String repositoryId = pr.getRepository() != null ? pr.getRepository().getId() : null;
                     if (repositoryId == null) {
-                        return Mono.<PullRequestCommentsDto>error(new IllegalStateException(
+                        return Mono.error(new IllegalStateException(
                                 "Repository ID is missing for pull request " + pullRequestId));
                     }
                     return client.getPullRequestThreads(repositoryId, pullRequestId)
                             .map(this::toPullRequestCommentsDto);
+                });
+    }
+
+    public Mono<Void> addPullRequestComment(AddPullRequestCommentRequest request) {
+        int pullRequestId = request.pullRequestId();
+        return client.getPullRequestById(pullRequestId)
+                .flatMap(pr -> {
+                    String repositoryId = pr.getRepository() != null ? pr.getRepository().getId() : null;
+                    if (repositoryId == null) {
+                        return Mono.<Void>error(new IllegalStateException(
+                                "Repository ID is missing for pull request " + pullRequestId));
+                    }
+                    if (request.threadId() == null) {
+                        return client.createPullRequestComment(repositoryId, pullRequestId, request.content());
+                    }
+                    int threadId = request.threadId();
+                    return client.getPullRequestThreads(repositoryId, pullRequestId)
+                            .flatMap(threads -> {
+                                AzurePullRequestThread targetThread = threads.stream()
+                                        .filter(thread -> thread.getId() == threadId)
+                                        .findFirst()
+                                        .orElseThrow(() -> new IllegalArgumentException(
+                                                "Comment thread " + threadId + " was not found on pull request "
+                                                        + pullRequestId));
+                                if (targetThread.getComments() == null) {
+                                    throw new IllegalArgumentException(
+                                            "Comment thread " + threadId + " has no parent comment");
+                                }
+                                int parentCommentId = targetThread.getComments().stream()
+                                        .filter(comment -> comment.getParentCommentId() == null
+                                                || comment.getParentCommentId() == 0)
+                                        .mapToInt(AzurePullRequestThread.Comment::getId)
+                                        .findFirst()
+                                        .orElseThrow(() -> new IllegalArgumentException(
+                                                "Comment thread " + threadId + " has no parent comment"));
+                                return client.addPullRequestComment(
+                                        repositoryId,
+                                        pullRequestId,
+                                        threadId,
+                                        parentCommentId,
+                                        request.content());
+                            });
                 });
     }
 

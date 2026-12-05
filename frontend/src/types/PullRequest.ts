@@ -102,6 +102,12 @@ export interface PullRequestComments {
   threads: PullRequestCommentThread[];
 }
 
+export interface AddPullRequestCommentRequest {
+  pullRequestId: number;
+  threadId?: number;
+  content: string;
+}
+
 /** Represents the payload from /api/dashboard/summary */
 export interface DashboardSummary {
   myActiveCount: number;

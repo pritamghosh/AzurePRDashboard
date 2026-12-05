@@ -8,6 +8,7 @@ import java.util.List;
 
 import io.github.pritamghosh.azuredashboard.config.AzureDevOpsProperties;
 import io.github.pritamghosh.azuredashboard.context.CurrentUserContext;
+import io.github.pritamghosh.azuredashboard.model.AddPullRequestCommentRequest;
 import io.github.pritamghosh.azuredashboard.model.DashboardSummaryDto;
 import io.github.pritamghosh.azuredashboard.model.DashboardSummaryRequest;
 import io.github.pritamghosh.azuredashboard.model.PolicyEvaluationDto;
@@ -24,8 +25,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Mono;
@@ -120,6 +124,27 @@ public class PullRequestController {
     @GetMapping("/pullrequests/{id}/comments")
     public Mono<PullRequestCommentsDto> getPullRequestComments(@PathVariable int id) {
         return pullRequestService.getPullRequestComments(id);
+    }
+
+    /**
+     * Adds a reply to an existing comment thread, or creates a new thread when threadId is omitted.
+     * POST /api/pullrequests/comments
+     */
+    @PostMapping("/pullrequests/comments")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public Mono<Void> addPullRequestComment(@RequestBody AddPullRequestCommentRequest request) {
+        if (request.pullRequestId() < 1) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "pullRequestId must be positive");
+        }
+        if (request.threadId() != null && request.threadId() < 1) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "threadId must be positive");
+        }
+        if (request.content() == null || request.content().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "content must not be blank");
+        }
+        return pullRequestService.addPullRequestComment(request)
+                .onErrorMap(IllegalArgumentException.class,
+                        e -> new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e));
     }
 
     /**

@@ -285,6 +285,8 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
         comments={comments}
         loading={commentsLoading}
         error={commentsError}
+        onCommentSubmitted={() => setCommentsRefreshKey((key) => key + 1)}
+        onRefreshComments={() => setCommentsRefreshKey((key) => key + 1)}
       />
     </Box>
   );

@@ -19,7 +19,7 @@ azure:
         completed:
           default-timeframe: P6M
           default-page: 1
-          default-page-size: 20
+          default-page-size: 10
     # ⚠ Do NOT put your real PAT here — use application-local.yml or azuredashboard.ps1 instead.
     pat: ""
     # ⚠ Set organization and project in azuredashboard.ps1 or application-local.yml

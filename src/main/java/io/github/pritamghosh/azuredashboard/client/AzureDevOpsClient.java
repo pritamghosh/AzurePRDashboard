@@ -104,6 +104,43 @@ public class AzureDevOpsClient {
     }
 
     /**
+     * Adds a reply to an existing pull request comment thread.
+     * API: POST /{project}/_apis/git/repositories/{repoId}/pullRequests/{prId}/threads/{threadId}/comments
+     */
+    public Mono<Void> addPullRequestComment(
+            String repositoryId,
+            int pullRequestId,
+            int threadId,
+            int parentCommentId,
+            String content) {
+        return azureClient.post()
+                .uri(uriBuilder -> uriBuilder
+                        .path("/{project}/_apis/git/repositories/{repoId}/pullRequests/{prId}/threads/{threadId}/comments")
+                        .queryParam("api-version", props.getApiVersion())
+                        .build(props.getProject(), repositoryId, pullRequestId, threadId))
+                .bodyValue(new CreateCommentRequest(content, parentCommentId, 1))
+                .retrieve()
+                .toBodilessEntity()
+                .then();
+    }
+
+    /**
+     * Creates a new top-level comment thread on a pull request.
+     * API: POST /{project}/_apis/git/repositories/{repoId}/pullRequests/{prId}/threads
+     */
+    public Mono<Void> createPullRequestComment(String repositoryId, int pullRequestId, String content) {
+        return azureClient.post()
+                .uri(uriBuilder -> uriBuilder
+                        .path("/{project}/_apis/git/repositories/{repoId}/pullRequests/{prId}/threads")
+                        .queryParam("api-version", props.getApiVersion())
+                        .build(props.getProject(), repositoryId, pullRequestId))
+                .bodyValue(new CreateThreadRequest(List.of(new CreateCommentRequest(content, 0, 1)), 1))
+                .retrieve()
+                .toBodilessEntity()
+                .then();
+    }
+
+    /**
      * Returns work items linked to a pull request, including title, type and state.
      *
      * <p>Step 1: GET /{project}/_apis/git/repositories/{repoId}/pullrequests/{prId}/workitems
@@ -168,6 +205,12 @@ public class AzureDevOpsClient {
     @JsonIgnoreProperties(ignoreUnknown = true)
     private static class PullRequestThreadListResponse {
         private List<AzurePullRequestThread> value;
+    }
+
+    private record CreateCommentRequest(String content, int parentCommentId, int commentType) {
+    }
+
+    private record CreateThreadRequest(List<CreateCommentRequest> comments, int status) {
     }
 
     /** Wrapper for the PR → work-item refs endpoint. */

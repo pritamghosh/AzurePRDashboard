@@ -1,7 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import {
   Avatar,
+  Alert,
   Box,
+  Button,
+  ButtonBase,
   Chip,
   Collapse,
   CircularProgress,
@@ -15,11 +18,15 @@ import {
   Paper,
   Select,
   Stack,
+  TextField,
   Typography,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ForumOutlinedIcon from '@mui/icons-material/ForumOutlined';
+import RefreshIcon from '@mui/icons-material/Refresh';
+import SendIcon from '@mui/icons-material/Send';
+import { addPullRequestComment } from '../api/pullRequestApi';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { PullRequest, PullRequestComment, PullRequestComments } from '../types/PullRequest';
@@ -34,7 +41,133 @@ interface PullRequestCommentsDrawerProps {
   comments: PullRequestComments | null;
   loading: boolean;
   error: boolean;
+  onCommentSubmitted: () => void;
+  onRefreshComments: () => void;
 }
+
+interface CommentComposerProps {
+  label: string;
+  submitLabel: string;
+  value: string;
+  onChange: (value: string) => void;
+  onSubmit: () => void;
+  submitting: boolean;
+  error: string;
+}
+
+const CommentComposer: React.FC<CommentComposerProps> = ({
+  label, submitLabel, value, onChange, onSubmit, submitting, error,
+}) => {
+  const [previewEnabled, setPreviewEnabled] = useState(false);
+
+  return (
+    <Box>
+      <TextField
+        fullWidth
+        multiline
+        minRows={2}
+        maxRows={8}
+        size="small"
+        label={label}
+        placeholder="Write Markdown…"
+        value={value}
+        disabled={submitting}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {previewEnabled && (
+        <Paper
+          variant="outlined"
+          sx={{
+            minHeight: 76,
+            mt: 1,
+            p: 1.5,
+            bgcolor: '#fff',
+            borderColor: 'grey.300',
+          }}
+        >
+          <Typography variant="caption" color="text.secondary" fontWeight={700}>
+            Markdown preview
+          </Typography>
+          {value.trim()
+            ? <MarkdownContent content={value} />
+            : <Typography variant="body2" color="text.secondary" mt={0.5}>Nothing to preview yet.</Typography>}
+        </Paper>
+      )}
+      {error && <Alert severity="error" sx={{ mt: 1 }}>{error}</Alert>}
+      <Box display="flex" alignItems="center" justifyContent="flex-end" gap={1} mt={1}>
+        <Stack direction="row" alignItems="center" spacing={0.75}>
+          <Typography variant="caption" fontWeight={700} color="text.secondary">
+            Preview
+          </Typography>
+          <ButtonBase
+            role="switch"
+            aria-checked={previewEnabled}
+            aria-label="Toggle Markdown preview"
+            onClick={() => setPreviewEnabled((enabled) => !enabled)}
+            sx={{
+              position: 'relative',
+              width: 76,
+              height: 30,
+              flexShrink: 0,
+              border: '1px solid',
+              borderColor: previewEnabled ? '#00796b' : '#cbd5e1',
+              borderRadius: 999,
+              bgcolor: previewEnabled ? '#00796b' : '#e9eef5',
+              color: previewEnabled ? '#fff' : '#526174',
+              transition: 'background-color 160ms ease, border-color 160ms ease',
+              '&:focus-visible': {
+                outline: '3px solid',
+                outlineColor: 'primary.main',
+                outlineOffset: 2,
+              },
+              '&:hover': {
+                bgcolor: previewEnabled ? '#00695c' : '#dfe6ef',
+              },
+            }}
+          >
+            <Typography
+              component="span"
+              variant="caption"
+              fontWeight={800}
+              sx={{
+                position: 'absolute',
+                left: previewEnabled ? 8 : 'auto',
+                right: previewEnabled ? 'auto' : 7,
+                fontSize: 9,
+                letterSpacing: 0.25,
+                lineHeight: 1,
+              }}
+            >
+              {previewEnabled ? 'ON' : 'OFF'}
+            </Typography>
+            <Box
+              sx={{
+                position: 'absolute',
+                top: 3,
+                left: previewEnabled ? 'calc(100% - 25px)' : 3,
+                width: 22,
+                height: 22,
+                borderRadius: '50%',
+                bgcolor: '#fff',
+                boxShadow: '0 1px 3px rgba(15,23,42,0.22)',
+                transition: 'left 160ms ease',
+              }}
+            />
+          </ButtonBase>
+        </Stack>
+        <Button
+          size="small"
+          variant="contained"
+          endIcon={submitting ? <CircularProgress size={14} color="inherit" /> : <SendIcon />}
+          disabled={!value.trim() || submitting}
+          onClick={onSubmit}
+        >
+          {submitLabel}
+        </Button>
+      </Box>
+    </Box>
+  );
+};
 
 const isStatusFilter = (value: string): value is StatusFilter =>
   STATUS_FILTERS.some((filter) => filter === value);
@@ -140,11 +273,18 @@ const MarkdownContent: React.FC<{ content: string | null }> = ({ content }) => (
 );
 
 const PullRequestCommentsDrawer: React.FC<PullRequestCommentsDrawerProps> = ({
-  open, onClose, pullRequest, comments, loading, error,
+  open, onClose, pullRequest, comments, loading, error, onCommentSubmitted, onRefreshComments,
 }) => {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [authorFilter, setAuthorFilter] = useState('all');
   const [collapsedCommentIds, setCollapsedCommentIds] = useState<Set<number>>(() => new Set());
+  const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({});
+  const [replyErrors, setReplyErrors] = useState<Record<number, string>>({});
+  const [submittingThreadIds, setSubmittingThreadIds] = useState<Set<number>>(() => new Set());
+  const [newCommentOpen, setNewCommentOpen] = useState(false);
+  const [newCommentDraft, setNewCommentDraft] = useState('');
+  const [newCommentError, setNewCommentError] = useState('');
+  const [creatingComment, setCreatingComment] = useState(false);
   const authors = useMemo(() => collectAuthors(comments), [comments]);
   const repositoryUrl = /\/pullrequest\/\d+\/?$/i.test(pullRequest.url)
     ? pullRequest.url.replace(/\/pullrequest\/\d+\/?$/i, '')
@@ -172,6 +312,47 @@ const PullRequestCommentsDrawer: React.FC<PullRequestCommentsDrawerProps> = ({
       else next.add(commentId);
       return next;
     });
+  };
+
+  const submitReply = async (threadId: number) => {
+    const content = replyDrafts[threadId]?.trim();
+    if (!content || submittingThreadIds.has(threadId)) return;
+
+    setReplyErrors((previous) => ({ ...previous, [threadId]: '' }));
+    setSubmittingThreadIds((previous) => new Set(previous).add(threadId));
+    try {
+      await addPullRequestComment({ pullRequestId: pullRequest.id, threadId, content });
+      setReplyDrafts((previous) => ({ ...previous, [threadId]: '' }));
+      onCommentSubmitted();
+    } catch (submitError) {
+      const message = submitError instanceof Error ? submitError.message : 'Could not send the reply.';
+      setReplyErrors((previous) => ({ ...previous, [threadId]: `Could not send reply: ${message}` }));
+    } finally {
+      setSubmittingThreadIds((previous) => {
+        const next = new Set(previous);
+        next.delete(threadId);
+        return next;
+      });
+    }
+  };
+
+  const submitNewComment = async () => {
+    const content = newCommentDraft.trim();
+    if (!content || creatingComment) return;
+
+    setNewCommentError('');
+    setCreatingComment(true);
+    try {
+      await addPullRequestComment({ pullRequestId: pullRequest.id, content });
+      setNewCommentDraft('');
+      setNewCommentOpen(false);
+      onCommentSubmitted();
+    } catch (submitError) {
+      const message = submitError instanceof Error ? submitError.message : 'Could not create the comment.';
+      setNewCommentError(`Could not create comment: ${message}`);
+    } finally {
+      setCreatingComment(false);
+    }
   };
 
   const renderReply = (comment: PullRequestComment, threadId: number, depth = 0): React.ReactNode => (
@@ -292,12 +473,53 @@ const PullRequestCommentsDrawer: React.FC<PullRequestCommentsDrawerProps> = ({
             borderColor: 'grey.200',
           }}
         >
-          <Typography variant="caption" color="text.secondary" fontWeight={600}>
-            {visibleCommentCount} comment{visibleCommentCount === 1 ? '' : 's'}
-          </Typography>
+          <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1}>
+            <Typography variant="caption" color="text.secondary" fontWeight={600}>
+              {visibleCommentCount} comment{visibleCommentCount === 1 ? '' : 's'}
+            </Typography>
+            <Stack direction="row" spacing={0.75}>
+              <Button
+                size="small"
+                startIcon={<RefreshIcon />}
+                disabled={loading}
+                onClick={onRefreshComments}
+              >
+                Refresh
+              </Button>
+              <Button
+                size="small"
+                variant="contained"
+                onClick={() => setNewCommentOpen((isOpen) => !isOpen)}
+              >
+                {newCommentOpen ? 'Cancel' : 'New comment'}
+              </Button>
+            </Stack>
+          </Stack>
         </Box>
 
         <Box sx={{ p: 2, overflowY: 'auto', flex: 1 }}>
+          {newCommentOpen && (
+            <Paper
+              variant="outlined"
+              sx={{ p: 1.5, mb: 2, bgcolor: '#fff', borderColor: 'primary.light' }}
+            >
+              <Typography variant="subtitle2" fontWeight={700} mb={1}>
+                New pull request comment
+              </Typography>
+              <CommentComposer
+                label="Comment"
+                submitLabel="Add comment"
+                value={newCommentDraft}
+                onChange={(value) => {
+                  setNewCommentDraft(value);
+                  if (newCommentError) setNewCommentError('');
+                }}
+                onSubmit={() => { void submitNewComment(); }}
+                submitting={creatingComment}
+                error={newCommentError}
+              />
+            </Paper>
+          )}
           {loading && (
             <Box display="flex" alignItems="center" justifyContent="center" gap={1} py={4}>
               <CircularProgress size={20} />
@@ -414,6 +636,22 @@ const PullRequestCommentsDrawer: React.FC<PullRequestCommentsDrawerProps> = ({
                   <Divider sx={{ my: 1.25 }} />
                   <MarkdownContent content={comment.content} />
                   {comment.replies.map((reply) => renderReply(reply, threadId))}
+                  <Box sx={{ mt: 1.5, pt: 1.5, borderTop: '1px solid', borderColor: 'grey.200' }}>
+                    <CommentComposer
+                      label="Reply to this thread"
+                      submitLabel="Reply"
+                      value={replyDrafts[threadId] ?? ''}
+                      onChange={(value) => {
+                        setReplyDrafts((previous) => ({ ...previous, [threadId]: value }));
+                        if (replyErrors[threadId]) {
+                          setReplyErrors((previous) => ({ ...previous, [threadId]: '' }));
+                        }
+                      }}
+                      onSubmit={() => { void submitReply(threadId); }}
+                      submitting={submittingThreadIds.has(threadId)}
+                      error={replyErrors[threadId] ?? ''}
+                    />
+                  </Box>
                 </Collapse>
               </Paper>
             );
