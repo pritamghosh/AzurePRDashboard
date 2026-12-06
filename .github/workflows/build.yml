@@ -52,6 +52,9 @@ jobs:
 
       - name: Build Backend
         run: mvn clean deploy sonar:sonar
+        env:
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
 
 
       - name: Upload JAR Artifacts
