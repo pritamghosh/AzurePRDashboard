@@ -113,7 +113,7 @@ jobs:
     needs:
       - build-and-analyze
       - dependency-check
-#    if: github.event_name == 'push'.
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
 
     steps:
@@ -131,7 +131,7 @@ jobs:
           server-password: CENTRAL_PASSWORD
 
       - name: Deploy to Maven repository
-        run: mvn -B -X deploy -DskipTests
+        run: mvn -B deploy -DskipTests
         env:
           CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
           CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
