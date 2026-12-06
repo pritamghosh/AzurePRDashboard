@@ -48,13 +48,15 @@ export function usePRFilter(
 
   /** Unique repository names, sorted alphabetically. */
   const repositories = useMemo(
-    () => [...new Set(pullRequests.map((pr) => pr.repositoryName))].sort(),
+    () => [...new Set(pullRequests.map((pr) => pr.repositoryName))]
+      .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })),
     [pullRequests],
   );
 
   /** Unique group names, sorted alphabetically. */
   const groups = useMemo(
-    () => [...new Set(pullRequests.map((pr) => pr.group ?? 'Other'))].sort(),
+    () => [...new Set(pullRequests.map((pr) => pr.group ?? 'Other'))]
+      .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })),
     [pullRequests],
   );
 
