@@ -23,7 +23,7 @@
         <npm.version>10.9.2</npm.version>
         <frontend-maven-plugin.version>1.15.1</frontend-maven-plugin.version>
         <sonar.organization>pritamghosh</sonar.organization>
-        <sonar.projectKey>pritamghosh_AzurePRDashboard</sonar.projectKey>
+        <sonar.projectKey>${project.groupId}:${project.artifactId}</sonar.projectKey>
         <sonar.coverage.exclusions>**/*</sonar.coverage.exclusions>
     </properties>
 
