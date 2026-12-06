@@ -33,9 +33,6 @@ jobs:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
           cache: maven
-          server-id: central
-          server-username: CENTRAL_USERNAME
-          server-password: CENTRAL_PASSWORD
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
@@ -54,10 +51,7 @@ jobs:
         id: auth
 
       - name: Build Backend
-        run: mvn clean deploy sonar:sonar
-        env:
-          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
-          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
+        run: mvn clean package sonar:sonar
 
 
       - name: Upload JAR Artifacts
@@ -113,3 +107,31 @@ jobs:
             target/dependency-check-report.xml
             target/dependency-check-report.json
             target/dependency-check-report.sarif
+
+  maven-deploy:
+    name: Maven Deploy
+    needs:
+      - build-and-analyze
+      - dependency-check
+#    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+          server-id: central
+          server-username: CENTRAL_USERNAME
+          server-password: CENTRAL_PASSWORD
+
+      - name: Deploy to Maven repository
+        run: mvn -B deploy -DskipTests
+        env:
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
