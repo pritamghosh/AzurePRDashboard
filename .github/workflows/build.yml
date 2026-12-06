@@ -105,6 +105,12 @@ jobs:
             exit 1
           fi
 
+      - name: Test NVD API
+        run: |
+          curl -I \
+            -H "apiKey: $NVD_API_KEY" \
+            "https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=1"
+
       - name: Run Dependency Check
         run: |
           mvn org.owasp:dependency-check-maven:check \
