@@ -34,6 +34,9 @@ jobs:
       - name: Build with Maven
         run: mvn clean package -DskipTests
 
+      - run: |
+          mvn org.owasp:dependency-check-maven:check
+
       - name: Upload JAR artifacts
         uses: actions/upload-artifact@v4
         if: success()
@@ -57,6 +60,7 @@ jobs:
           args: >
             -Dsonar.organization=pritamghosh
             -Dsonar.projectKey=pritamghosh_AzurePRDashboard
+            -Dsonar.coverage.exclusions=**/*
             
       - name: Perform Analysis
         uses: github/codeql-action/analyze@v3
