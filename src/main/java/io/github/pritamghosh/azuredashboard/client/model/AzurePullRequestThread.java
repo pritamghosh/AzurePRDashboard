@@ -7,6 +7,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.util.List;
+import java.util.Map;
 
 @Getter
 @Setter
@@ -17,6 +18,7 @@ public class AzurePullRequestThread {
     private int id;
     private String status;
     private List<Comment> comments;
+    private Map<String, AzurePullRequest.Identity> identities;
 
     @Getter
     @Setter

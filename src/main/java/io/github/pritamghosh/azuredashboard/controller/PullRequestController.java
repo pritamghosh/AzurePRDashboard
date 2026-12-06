@@ -17,13 +17,16 @@ import io.github.pritamghosh.azuredashboard.model.PullRequestCommentsDto;
 import io.github.pritamghosh.azuredashboard.model.PullRequestPage;
 import io.github.pritamghosh.azuredashboard.model.PullRequestQuery;
 import io.github.pritamghosh.azuredashboard.model.RepositoryGroupSummaryDto;
+import io.github.pritamghosh.azuredashboard.model.UpdatePullRequestCommentStatusRequest;
 import io.github.pritamghosh.azuredashboard.model.UserDto;
 import io.github.pritamghosh.azuredashboard.model.WorkItemDto;
 import io.github.pritamghosh.azuredashboard.service.PullRequestService;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -139,12 +142,33 @@ public class PullRequestController {
         if (request.threadId() != null && request.threadId() < 1) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "threadId must be positive");
         }
-        if (request.content() == null || request.content().isBlank()) {
+        if (StringUtils.isBlank(request.content())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "content must not be blank");
         }
         return pullRequestService.addPullRequestComment(request)
                 .onErrorMap(IllegalArgumentException.class,
                         e -> new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e));
+    }
+
+    /**
+     * Updates a pull request comment thread status.
+     * PATCH /api/pullrequests/{pullRequestId}/comments/{threadId}/status
+     */
+    @PatchMapping("/pullrequests/{pullRequestId}/comments/{threadId}/status")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public Mono<Void> updatePullRequestThreadStatus(
+            @PathVariable int pullRequestId,
+            @PathVariable int threadId,
+            @RequestBody UpdatePullRequestCommentStatusRequest request) {
+        if (pullRequestId < 1 || threadId < 1) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "pullRequestId and threadId must be positive");
+        }
+        if (request.status() == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "status must be provided");
+        }
+        return pullRequestService.updatePullRequestThreadStatus(pullRequestId, threadId, request.status());
     }
 
     /**

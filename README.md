@@ -330,13 +330,18 @@ The script validates your configuration and displays helpful error messages if a
 
 All endpoints return JSON. Base URL: `http://localhost:8080`
 
+The backend keeps an application-lifetime, one-to-one map between Azure DevOps identity IDs and display names, with lookups available in either direction. ID keys and reverse display-name keys are stored in lowercase, and ID-map values are `IdentityDto` records containing the display name, email/unique name, and image URL. On startup it loads the existing `azure-dashboard-identities.json` snapshot from the JVM temp directory when present. Parsed pull-request and comment-thread lists are passed directly to a bounded, non-blocking queue; the low-priority worker traverses them and collects creators, closers, auto-complete owners, reviewers, and all thread identities/authors, including system comments. The latest update wins if an ID or display name conflicts with an existing pair. After three quiet seconds, the worker logs the full map as pretty JSON and atomically saves the snapshot. If the queue is full, the list batch is dropped and logged rather than delaying PR requests. Identity lookup endpoints return the full identity for an ID and search cached identities by case-insensitive display-name prefix. Comment composers autocomplete `@name` from matching cached identities, showing the avatar and email in suggestions; selecting a match shows `@Name` in the editor while preserving `@<UUID>` in the submitted comment. The Markdown preview is shown whenever the composer contains text, without a preview toggle; Cancel clears the composer text. The composer toolbar toggles bold, italic, inline/fenced code, bullet lists, numbered lists, and task lists for selected lines. Active comment threads can be resolved from the drawer. Resolved mentions render bold blue, or bold red for the current user.
+
 | Endpoint | Description | Response |
 |----------|-------------|----------|
+| `GET /api/identities/{id}` | Returns a cached identity by Azure DevOps ID | `{id, displayName, email, imageUrl}` |
+| `GET /api/identities/search?query=alex` | Finds cached identities whose display names begin with the query, case-insensitively | `[{id, displayName, email, imageUrl}]` |
 | `GET /api/pullrequests/mine` | Active PRs created by you | `[{id, title, repositoryName, targetBranch, status, createdDate, author, url}]` |
 | `GET /api/pullrequests/mine/completed?page=1&pageSize=20` | Your PRs completed within the configured lookback period; page numbers are 1-based and `pageSize` is 1–100 | `{items, page, pageSize, hasNext}` |
 | `GET /api/pullrequests/review` | Active PRs awaiting your review | Same shape as above |
 | `GET /api/pullrequests/{id}/comments` | Explicit text/code-change comment threads (system-generated events are excluded); `totalComments` counts threads with at least one non-deleted, nonblank explicit comment. The right-side drawer supports status/author filters, Markdown rendering, collapsible parent comments, Markdown-preview composers for replies and new comments, and manual comment refresh. Fixed and closed threads are included in `resolvedThreads` | `{totalComments, activeThreads, resolvedThreads, threads:[{id,status,comments:[{id,content,author,replies}]}]}` |
 | `POST /api/pullrequests/comments` | Adds a reply to an existing PR comment thread when `threadId` is supplied, or creates a new top-level comment thread when omitted. The body requires `pullRequestId` and nonblank `content` | `204 No Content` |
+| `PATCH /api/pullrequests/{pullRequestId}/comments/{threadId}/status` | Updates the thread status; the body accepts `{"status":"RESOLVED"}` or `{"status":"ACTIVE"}` | `204 No Content` |
 | `GET /api/dashboard/summary?active=true&assigned=true&completed=false` | Selected active, assigned/review, and completed counts plus last refresh time | `{myActiveCount, myCompletedCount, completedSince, reviewCount, lastRefreshed}` |
 | `GET /api/ui-config` | UI feature flags loaded during startup | `{repositoryGroupsEnabled, completedPullRequestsEnabled}` |
 | `GET /actuator/health` | Spring Boot health check | `{status: "UP"}` |
@@ -397,6 +402,7 @@ The PAT is configured at runtime and **never logged**.
 
 Every PR table renders a unified **Info** column powered by the `PRInfoCell` component with:
 
+- **PR details button** — always visible as the leading blue info icon
 - **Status icon** — merge-readiness (click for details popover)
 - **Auto-complete badge** _(purple play icon)_ — shown when auto-complete is enabled
 - **Work-item count** _(link icon)_ — number of linked work items

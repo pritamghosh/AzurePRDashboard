@@ -1,6 +1,7 @@
 package io.github.pritamghosh.azuredashboard.config;
 
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.Strings;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.reactive.function.client.ExchangeFilterFunction;
@@ -13,13 +14,13 @@ import java.util.Base64;
 /**
  * Creates the WebClient bean used to call the Azure DevOps REST API.
  *
- * Azure DevOps uses HTTP Basic Authentication where:
+ * <p>Azure DevOps uses HTTP Basic Authentication where:
  *   username = "" (empty)
  *   password = PAT
  *
- * The encoded header value is: "Basic " + Base64(":" + pat)
+ * <p>The encoded header value is: "Basic " + Base64(":" + pat)
  *
- * Set {@code azure.devops.debug-logging: true} in application-local.yml to log
+ * <p>Set {@code azure.devops.debug-logging: true} in application-local.yml to log
  * every outgoing request URL and incoming response status at DEBUG level.
  */
 @Slf4j
@@ -30,7 +31,7 @@ public class WebClientConfig {
      * Single WebClient pre-configured for all Azure DevOps API calls.
      * Base URL: https://dev.azure.com/{organization}
      *
-     * When {@code azure.devops.debug-logging} is {@code true}, request and
+     * <p>When {@code azure.devops.debug-logging} is {@code true}, request and
      * response details are logged via {@link ExchangeFilterFunction}.
      */
     @Bean("azureDevOpsWebClient")
@@ -60,7 +61,7 @@ public class WebClientConfig {
         return ExchangeFilterFunction.ofRequestProcessor(request -> {
             log.debug("[AzureDevOps] → {} {}", request.method(), request.url());
             request.headers().forEach((name, values) -> {
-                if (!name.equalsIgnoreCase("Authorization")) {
+                if (!Strings.CI.equals(name, "Authorization")) {
                     log.debug("[AzureDevOps]   {}: {}", name, String.join(", ", values));
                 }
             });

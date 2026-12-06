@@ -113,6 +113,17 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
 
   return (
     <Box display="flex" alignItems="center" gap={0.5} flexWrap="nowrap">
+      <Tooltip title="PR details" placement="top">
+        <IconButton
+          size="small"
+          onClick={handleOpenPopover}
+          aria-label="View PR details"
+          sx={{ p: 0.25, flexShrink: 0, color: '#1976d2' }}
+        >
+          <InfoOutlinedIcon sx={{ fontSize: 18 }} />
+        </IconButton>
+      </Tooltip>
+
       {/* ── Main status badge (controlled anchor) ── */}
       <PRMergeStatusBadge
         mergeInfo={pr.mergeInfo}
@@ -178,18 +189,7 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
         </Tooltip>
       )}
 
-      {detailsIcon === 'info' ? (
-        <Tooltip title="PR details" placement="top">
-          <IconButton
-            size="small"
-            onClick={handleOpenPopover}
-            aria-label="View PR details"
-            sx={{ p: 0.25, ml: 0.5, flexShrink: 0 }}
-          >
-            <InfoOutlinedIcon sx={{ fontSize: 18, color: 'text.secondary' }} />
-          </IconButton>
-        </Tooltip>
-      ) : required.length > 0 ? (
+      {detailsIcon !== 'info' && required.length > 0 ? (
         <Tooltip title={`Required reviewers: ${approvedRequired}/${required.length} approved`} placement="top">
           <Chip
             icon={<PeopleAltIcon sx={{ fontSize: '14px !important' }} />}
@@ -209,17 +209,6 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
               '& .MuiChip-icon': { ml: 0.25 },
             }}
           />
-        </Tooltip>
-      ) : !comments || comments.totalComments === 0 ? (
-        <Tooltip title="PR details" placement="top">
-          <IconButton
-            size="small"
-            onClick={handleOpenPopover}
-            aria-label="View PR details"
-            sx={{ p: 0.25, ml: 0.5, flexShrink: 0 }}
-          >
-            <InfoOutlinedIcon sx={{ fontSize: 18, color: 'text.secondary' }} />
-          </IconButton>
         </Tooltip>
       ) : null}
 

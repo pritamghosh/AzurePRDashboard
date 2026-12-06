@@ -1,5 +1,9 @@
 package io.github.pritamghosh.azuredashboard.client;
 
+import java.net.URI;
+import java.util.List;
+import java.util.Objects;
+
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.github.pritamghosh.azuredashboard.client.model.AzurePullRequest;
@@ -7,20 +11,20 @@ import io.github.pritamghosh.azuredashboard.client.model.AzurePullRequestRespons
 import io.github.pritamghosh.azuredashboard.client.model.AzurePullRequestThread;
 import io.github.pritamghosh.azuredashboard.client.model.ConnectionData;
 import io.github.pritamghosh.azuredashboard.config.AzureDevOpsProperties;
+import io.github.pritamghosh.azuredashboard.context.IdentityMapContext;
+import io.github.pritamghosh.azuredashboard.model.PullRequestCommentStatus;
 import io.github.pritamghosh.azuredashboard.model.WorkItemDto;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.RequiredArgsConstructor;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.collections4.CollectionUtils;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.util.UriBuilder;
 import reactor.core.publisher.Mono;
-
-import java.net.URI;
-import java.util.List;
 
 /**
  * Low-level client that communicates with the Azure DevOps REST API.
@@ -35,10 +39,13 @@ import java.util.List;
 @Component
 @RequiredArgsConstructor
 public class AzureDevOpsClient {
-
+    
+    public static final String API_VERSION = "api-version";
+    public static final String UNKNOWN = "Unknown";
     @Qualifier("azureDevOpsWebClient")
     private final WebClient azureClient;
     private final AzureDevOpsProperties props;
+    private final IdentityMapContext identityMapContext;
 
     // ── Identity ───────────────────────────────────────────────────────────
 
@@ -52,7 +59,12 @@ public class AzureDevOpsClient {
                 .uri("/_apis/connectionData")
                 .retrieve()
                 .bodyToMono(ConnectionData.class)
-                .map(ConnectionData::getAuthenticatedUser);
+                .map(ConnectionData::getAuthenticatedUser)
+                .doOnNext(user -> identityMapContext.updateIdentity(
+                        user.getId(),
+                        user.getProviderDisplayName(),
+                        user.getUniqueName(),
+                        user.getImageUrl()));
     }
 
     // ── Pull Requests — list ────────────────────────────────────────────────
@@ -67,7 +79,10 @@ public class AzureDevOpsClient {
                 .uri(uriBuilder -> buildListUri(uriBuilder, criteria))
                 .retrieve()
                 .bodyToMono(AzurePullRequestResponse.class)
-                .map(r -> r.getValue() != null ? r.getValue() : List.of());
+                .map(r -> CollectionUtils.isEmpty(r.getValue())
+                        ? List.<AzurePullRequest>of()
+                        : r.getValue())
+                .doOnNext(identityMapContext::enqueuePullRequests);
     }
 
     // ── Pull Requests — single ──────────────────────────────────────────────
@@ -82,10 +97,11 @@ public class AzureDevOpsClient {
         return azureClient.get()
                 .uri(uriBuilder -> uriBuilder
                         .path("/{project}/_apis/git/pullrequests/{id}")
-                        .queryParam("api-version", props.getApiVersion())
+                        .queryParam(API_VERSION, props.getApiVersion())
                         .build(props.getProject(), pullRequestId))
                 .retrieve()
-                .bodyToMono(AzurePullRequest.class);
+                .bodyToMono(AzurePullRequest.class)
+                .doOnNext(pullRequest -> identityMapContext.enqueuePullRequests(List.of(pullRequest)));
     }
 
     /**
@@ -96,11 +112,14 @@ public class AzureDevOpsClient {
         return azureClient.get()
                 .uri(uriBuilder -> uriBuilder
                         .path("/{project}/_apis/git/repositories/{repoId}/pullRequests/{prId}/threads")
-                        .queryParam("api-version", props.getApiVersion())
+                        .queryParam(API_VERSION, props.getApiVersion())
                         .build(props.getProject(), repositoryId, pullRequestId))
                 .retrieve()
                 .bodyToMono(PullRequestThreadListResponse.class)
-                .map(response -> response.getValue() != null ? response.getValue() : List.of());
+                .map(response -> CollectionUtils.isEmpty(response.getValue())
+                        ? List.<AzurePullRequestThread>of()
+                        : response.getValue())
+                .doOnNext(identityMapContext::enqueueThreads);
     }
 
     /**
@@ -116,7 +135,7 @@ public class AzureDevOpsClient {
         return azureClient.post()
                 .uri(uriBuilder -> uriBuilder
                         .path("/{project}/_apis/git/repositories/{repoId}/pullRequests/{prId}/threads/{threadId}/comments")
-                        .queryParam("api-version", props.getApiVersion())
+                        .queryParam(API_VERSION, props.getApiVersion())
                         .build(props.getProject(), repositoryId, pullRequestId, threadId))
                 .bodyValue(new CreateCommentRequest(content, parentCommentId, 1))
                 .retrieve()
@@ -132,9 +151,29 @@ public class AzureDevOpsClient {
         return azureClient.post()
                 .uri(uriBuilder -> uriBuilder
                         .path("/{project}/_apis/git/repositories/{repoId}/pullRequests/{prId}/threads")
-                        .queryParam("api-version", props.getApiVersion())
+                        .queryParam(API_VERSION, props.getApiVersion())
                         .build(props.getProject(), repositoryId, pullRequestId))
                 .bodyValue(new CreateThreadRequest(List.of(new CreateCommentRequest(content, 0, 1)), 1))
+                .retrieve()
+                .toBodilessEntity()
+                .then();
+    }
+
+    /**
+     * Marks a pull request comment thread as fixed.
+     * API: PATCH /{project}/_apis/git/repositories/{repoId}/pullRequests/{prId}/threads/{threadId}
+     */
+    public Mono<Void> updatePullRequestThreadStatus(
+            String repositoryId,
+            int pullRequestId,
+            int threadId,
+            PullRequestCommentStatus status) {
+        return azureClient.patch()
+                .uri(uriBuilder -> uriBuilder
+                        .path("/{project}/_apis/git/repositories/{repoId}/pullRequests/{prId}/threads/{threadId}")
+                        .queryParam(API_VERSION, props.getApiVersion())
+                        .build(props.getProject(), repositoryId, pullRequestId, threadId))
+                .bodyValue(new UpdateThreadRequest(status.getAzureStatus()))
                 .retrieve()
                 .toBodilessEntity()
                 .then();
@@ -154,12 +193,12 @@ public class AzureDevOpsClient {
         return azureClient.get()
                 .uri(uriBuilder -> uriBuilder
                         .path("/{project}/_apis/git/repositories/{repoId}/pullrequests/{prId}/workitems")
-                        .queryParam("api-version", props.getApiVersion())
+                        .queryParam(API_VERSION, props.getApiVersion())
                         .build(props.getProject(), repositoryId, pullRequestId))
                 .retrieve()
                 .bodyToMono(PrWorkItemRefListResponse.class)
                 .flatMap(refs -> {
-                    if (refs.getValue() == null || refs.getValue().isEmpty()) {
+                    if (CollectionUtils.isEmpty(refs.getValue())) {
                         return Mono.just(List.<WorkItemDto>of());
                     }
                     List<String> ids = refs.getValue().stream()
@@ -178,11 +217,11 @@ public class AzureDevOpsClient {
                         .path("/_apis/wit/workItems")
                         .queryParam("ids", ids)
                         .queryParam("fields", "System.Title,System.WorkItemType,System.State")
-                        .queryParam("api-version", props.getApiVersion())
+                        .queryParam(API_VERSION, props.getApiVersion())
                         .build())
                 .retrieve()
                 .bodyToMono(WorkItemDetailListResponse.class)
-                .map(response -> response.getValue() == null
+                .map(response -> CollectionUtils.isEmpty(response.getValue())
                         ? List.<WorkItemDto>of()
                         : response.getValue().stream().map(this::toWorkItemDto).toList())
                 .doOnError(e -> log.error("[AzureDevOps] fetchWorkItemDetails failed for ids={}: {}", ids, e.getMessage()))
@@ -191,10 +230,10 @@ public class AzureDevOpsClient {
 
     private WorkItemDto toWorkItemDto(WorkItemDetail detail) {
         WorkItemDetail.Fields f = detail.getFields();
-        String title = (f != null && f.getTitle()        != null) ? f.getTitle()        : "Unknown";
-        String type  = (f != null && f.getWorkItemType() != null) ? f.getWorkItemType() : "Unknown";
-        String state = (f != null && f.getState()        != null) ? f.getState()        : "Unknown";
-        String url   = String.format("https://dev.azure.com/%s/%s/_workitems/edit/%d",
+        String title = Objects.toString(f == null ? null : f.getTitle(), UNKNOWN);
+        String type = Objects.toString(f == null ? null : f.getWorkItemType(), UNKNOWN);
+        String state = Objects.toString(f == null ? null : f.getState(), UNKNOWN);
+        String url   = "https://dev.azure.com/%s/%s/_workitems/edit/%d".formatted(
                 props.getOrganization(), props.getProject(), detail.getId());
         return new WorkItemDto(detail.getId(), title, type, state, url);
     }
@@ -211,6 +250,9 @@ public class AzureDevOpsClient {
     }
 
     private record CreateThreadRequest(List<CreateCommentRequest> comments, int status) {
+    }
+
+    private record UpdateThreadRequest(int status) {
     }
 
     /** Wrapper for the PR → work-item refs endpoint. */
@@ -259,7 +301,7 @@ public class AzureDevOpsClient {
         return azureClient.get()
                 .uri(uriBuilder -> uriBuilder
                         .path("/_apis/projects/{project}")
-                        .queryParam("api-version", props.getApiVersion())
+                        .queryParam(API_VERSION, props.getApiVersion())
                         .build(props.getProject()))
                 .retrieve()
                 .bodyToMono(ProjectResponse.class)
@@ -290,11 +332,13 @@ public class AzureDevOpsClient {
                 .uri(uriBuilder -> uriBuilder
                         .path("/{project}/_apis/policy/evaluations")
                         .queryParam("artifactId", "{artifactId}")
-                        .queryParam("api-version", props.getPolicyApiVersion())
+                        .queryParam(API_VERSION, props.getPolicyApiVersion())
                         .build(props.getProject(), artifactId))
                 .retrieve()
                 .bodyToMono(PolicyEvaluationListResponse.class)
-                .map(r -> r.getValue() != null ? r.getValue() : List.<PolicyEvaluation>of())
+                .map(r -> CollectionUtils.isEmpty(r.getValue())
+                        ? List.<PolicyEvaluation>of()
+                        : r.getValue())
                 .doOnError(e -> log.error("[AzureDevOps] getPolicyEvaluations failed for PR {}: {}", pullRequestId, e.getMessage()))
                 .onErrorReturn(List.<PolicyEvaluation>of());
     }
@@ -372,7 +416,7 @@ public class AzureDevOpsClient {
         if (c.getSkip()               != null) b.queryParam("$skip",                             c.getSkip());
         if (c.getIncludeLinks()       != null) b.queryParam("searchCriteria.includeLinks",       c.getIncludeLinks());
 
-        b.queryParam("api-version", props.getApiVersion());
+        b.queryParam(API_VERSION, props.getApiVersion());
         return b.build(props.getProject());
     }
 }

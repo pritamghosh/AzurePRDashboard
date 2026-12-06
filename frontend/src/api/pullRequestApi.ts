@@ -1,5 +1,5 @@
 import axios from 'axios';
-import type { AddPullRequestCommentRequest, DashboardSummary, DashboardSummarySelection, PolicyEvaluation, PullRequest, PullRequestComments, PullRequestPage, RepositoryGroupSummary, UiConfig, UserInfo, WorkItem } from '../types/PullRequest';
+import type { AddPullRequestCommentRequest, DashboardSummary, DashboardSummarySelection, IdentityInfo, PolicyEvaluation, PullRequest, PullRequestComments, PullRequestPage, RepositoryGroupSummary, UiConfig, UserInfo, WorkItem } from '../types/PullRequest';
 
 /**
  * Axios instance pointing to the Spring Boot backend.
@@ -43,6 +43,17 @@ export const fetchPullRequestComments = (id: number): Promise<PullRequestComment
 export const addPullRequestComment = (request: AddPullRequestCommentRequest): Promise<void> =>
   api.post<void>('/api/pullrequests/comments', request).then(() => undefined);
 
+/** Updates an existing pull request comment thread status. */
+export const updatePullRequestThreadStatus = (
+  pullRequestId: number,
+  threadId: number,
+  status: 'ACTIVE' | 'RESOLVED',
+): Promise<void> =>
+  api.patch<void>(
+    `/api/pullrequests/${pullRequestId}/comments/${threadId}/status`,
+    { status },
+  ).then(() => undefined);
+
 /** Returns work items linked to a PR — fetched lazily when the merge-status popover opens. */
 export const fetchWorkItems = (id: number): Promise<WorkItem[]> =>
   api.get<WorkItem[]>(`/api/pullrequests/${id}/workitems`).then((res) => res.data);
@@ -54,6 +65,23 @@ export const fetchPolicyEvaluations = (id: number): Promise<PolicyEvaluation[]> 
 /** Fetches the current authenticated user's id and display name. */
 export const fetchCurrentUser = (): Promise<UserInfo> =>
   api.get<UserInfo>('/api/user').then((res) => res.data);
+
+/** Fetches an identity by its Azure DevOps ID; returns null when it is not cached yet. */
+export const fetchIdentityById = async (id: string): Promise<IdentityInfo | null> => {
+  try {
+    const response = await api.get<IdentityInfo>(`/api/identities/${encodeURIComponent(id)}`);
+    return response.data;
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 404) {
+      return null;
+    }
+    throw error;
+  }
+};
+
+/** Finds cached identities whose display names begin with the query, case-insensitively. */
+export const searchIdentities = (query: string): Promise<IdentityInfo[]> =>
+  api.get<IdentityInfo[]>('/api/identities/search', { params: { query } }).then((res) => res.data);
 
 /** Fetches the UI feature configuration from Spring. */
 export const fetchUiConfig = (): Promise<UiConfig> =>

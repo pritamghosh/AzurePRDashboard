@@ -9,7 +9,7 @@ import lombok.Setter;
  * Maps the response from:
  * GET https://dev.azure.com/{organization}/_apis/connectionData
  *
- * This endpoint works with any valid PAT — no extra "User Profile" scope required.
+ * <p>This endpoint works with any valid PAT — no extra "User Profile" scope required.
  * It is preferred over the VSSPS profile endpoint for resolving the current user's GUID.
  */
 @Getter
@@ -32,5 +32,7 @@ public class ConnectionData {
 
         /** The user's display name (e.g. "Jane Smith"). */
         private String providerDisplayName;
+        private String uniqueName;
+        private String imageUrl;
     }
 }

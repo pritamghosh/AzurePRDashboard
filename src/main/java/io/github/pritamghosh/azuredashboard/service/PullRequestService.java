@@ -2,7 +2,7 @@ package io.github.pritamghosh.azuredashboard.service;
 
 import java.time.Instant;
 import java.time.Period;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -22,10 +22,11 @@ import io.github.pritamghosh.azuredashboard.client.model.AzurePullRequestThread;
 import io.github.pritamghosh.azuredashboard.config.AzureDevOpsProperties;
 import io.github.pritamghosh.azuredashboard.config.RepositoryGroupConfig;
 import io.github.pritamghosh.azuredashboard.context.CurrentUserContext;
+import io.github.pritamghosh.azuredashboard.model.AddPullRequestCommentRequest;
 import io.github.pritamghosh.azuredashboard.model.DashboardSummaryDto;
 import io.github.pritamghosh.azuredashboard.model.DashboardSummaryRequest;
-import io.github.pritamghosh.azuredashboard.model.AddPullRequestCommentRequest;
 import io.github.pritamghosh.azuredashboard.model.PolicyEvaluationDto;
+import io.github.pritamghosh.azuredashboard.model.PullRequestCommentStatus;
 import io.github.pritamghosh.azuredashboard.model.PullRequestCommentsDto;
 import io.github.pritamghosh.azuredashboard.model.PullRequestDto;
 import io.github.pritamghosh.azuredashboard.model.PullRequestPage;
@@ -36,6 +37,9 @@ import io.github.pritamghosh.azuredashboard.model.RepositoryGroupSummaryDto;
 import io.github.pritamghosh.azuredashboard.model.ReviewerDto;
 import io.github.pritamghosh.azuredashboard.model.WorkItemDto;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.collections4.CollectionUtils;
+import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Strings;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
 
@@ -51,13 +55,17 @@ import reactor.core.publisher.Mono;
 @RequiredArgsConstructor
 public class PullRequestService {
     private static final String PR_LINK_FORMAT = "https://%s.visualstudio.com/%s/_git/%s/pullrequest/%s";
-
+    public static final String CLOSED = "closed";
+    public static final String UNKNOWN = "Unknown";
+    public static final String ACTIVE = "active";
+    public static final String REPOSITORY_ID_IS_MISSING_FOR_PULL_REQUEST = "Repository ID is missing for pull request ";
+    
     private final AzureDevOpsClient client;
     private final AzureDevOpsProperties props;
     private final CurrentUserContext userContext;
-
+    
     // ── Public API ─────────────────────────────────────────────────────────
-
+    
     /**
      * Returns active pull requests created by the authenticated user.
      */
@@ -65,68 +73,68 @@ public class PullRequestService {
         return userContext.getUserId().flatMap(userId -> {
             PullRequestSearchCriteria criteria = PullRequestSearchCriteria.builder()
                     .creatorId(userId)
-                    .status("active")
+                    .status(ACTIVE)
                     .build();
             return client.getPullRequests(criteria)
                     .map(prs -> prs.stream().map(pr -> toDto(pr, userId)).toList());
         });
     }
-
+    
     /**
      * Returns pull requests created by the authenticated user and completed since the cutoff.
      */
     public Mono<PullRequestPage> getMyCompletedPullRequests(PullRequestQuery query) {
         return userContext.getUserId().flatMap(userId ->
-                getCompletedPullRequestPage(userId, query).map(batch -> {
-                    List<PullRequestDto> matchingPullRequests = batch.items().stream()
-                            .filter(pr -> pr.getClosedDate() != null
-                                    && !Instant.parse(pr.getClosedDate()).isBefore(query.completedSince()))
-                            .sorted(Comparator.comparing((AzurePullRequest pr) -> Instant.parse(pr.getClosedDate()))
-                                    .reversed())
-                            .map(pr -> toDto(pr, userId))
-                            .toList();
-                    return new PullRequestPage(
-                            matchingPullRequests,
-                            query.page(),
-                            query.pageSize(),
-                            batch.hasNext());
-                }));
+                                                       getCompletedPullRequestPage(userId, query).map(batch -> {
+                                                           List<PullRequestDto> matchingPullRequests = batch.items().stream()
+                                                                   .filter(pr -> pr.getClosedDate() != null
+                                                                           && !Instant.parse(pr.getClosedDate()).isBefore(query.completedSince()))
+                                                                   .sorted(Comparator.comparing((AzurePullRequest pr) -> Instant.parse(pr.getClosedDate()))
+                                                                                   .reversed())
+                                                                   .map(pr -> toDto(pr, userId))
+                                                                   .toList();
+                                                           return new PullRequestPage(
+                                                                   matchingPullRequests,
+                                                                   query.page(),
+                                                                   query.pageSize(),
+                                                                   batch.hasNext());
+                                                       }));
     }
-
+    
     public Mono<List<PullRequestDto>> getReviewPullRequests() {
         return userContext.getUserId().flatMap(userId -> {
             PullRequestSearchCriteria criteria = PullRequestSearchCriteria.builder()
                     .reviewerId(userId)
-                    .status("active")
+                    .status(ACTIVE)
                     .build();
             return client.getPullRequests(criteria)
                     .map(prs -> prs.stream().map(pr -> toDto(pr, userId)).toList());
         });
     }
-
+    
     public Mono<DashboardSummaryDto> getSummary(DashboardSummaryRequest request) {
         return userContext.getUserId().flatMap(userId -> {
             Period completedTimeframe = props.getPr().getMy().getCompleted().defaultTimeframe();
             Instant now = Instant.now();
-            Instant completedSince = now.atZone(ZoneOffset.systemDefault()).minus(completedTimeframe).toInstant();
+            Instant completedSince = now.atZone(ZoneId.systemDefault()).minus(completedTimeframe).toInstant();
             Mono<List<AzurePullRequest>> activeMono = request.active()
                     ? client.getPullRequests(
-                            PullRequestSearchCriteria.builder().creatorId(userId).status("active").build())
+                    PullRequestSearchCriteria.builder().creatorId(userId).status(ACTIVE).build())
                     : Mono.just(List.of());
             Mono<List<AzurePullRequest>> assignedMono = request.assigned()
                     ? client.getPullRequests(
-                            PullRequestSearchCriteria.builder().reviewerId(userId).status("active").build())
+                    PullRequestSearchCriteria.builder().reviewerId(userId).status(ACTIVE).build())
                     : Mono.just(List.of());
             Mono<List<AzurePullRequest>> completedMono = request.completed()
                     ? client.getPullRequests(
-                            PullRequestSearchCriteria.builder()
-                                    .creatorId(userId)
-                                    .status("completed")
-                                    .queryTimeRangeType("closed")
-                                    .minTime(completedSince)
-                                    .build())
+                    PullRequestSearchCriteria.builder()
+                            .creatorId(userId)
+                            .status("completed")
+                            .queryTimeRangeType(CLOSED)
+                            .minTime(completedSince)
+                            .build())
                     : Mono.just(List.of());
-
+            
             return Mono.zip(activeMono, assignedMono, completedMono)
                     .map(t -> new DashboardSummaryDto(
                             t.getT1().size(),
@@ -136,7 +144,7 @@ public class PullRequestService {
                             now));
         });
     }
-
+    
     /**
      * Refreshes a single pull request by ID and returns an updated DTO.
      * Used by the per-row refresh button on the dashboard.
@@ -147,28 +155,28 @@ public class PullRequestService {
                 .flatMap(userId -> client.getPullRequestById(pullRequestId)
                         .map(pr -> toDto(pr, userId)));
     }
-
+    
     public Mono<PullRequestCommentsDto> getPullRequestComments(int pullRequestId) {
         return client.getPullRequestById(pullRequestId)
                 .flatMap(pr -> {
                     String repositoryId = pr.getRepository() != null ? pr.getRepository().getId() : null;
                     if (repositoryId == null) {
                         return Mono.error(new IllegalStateException(
-                                "Repository ID is missing for pull request " + pullRequestId));
+                                REPOSITORY_ID_IS_MISSING_FOR_PULL_REQUEST + pullRequestId));
                     }
                     return client.getPullRequestThreads(repositoryId, pullRequestId)
                             .map(this::toPullRequestCommentsDto);
                 });
     }
-
+    
     public Mono<Void> addPullRequestComment(AddPullRequestCommentRequest request) {
         int pullRequestId = request.pullRequestId();
         return client.getPullRequestById(pullRequestId)
                 .flatMap(pr -> {
                     String repositoryId = pr.getRepository() != null ? pr.getRepository().getId() : null;
                     if (repositoryId == null) {
-                        return Mono.<Void>error(new IllegalStateException(
-                                "Repository ID is missing for pull request " + pullRequestId));
+                        return Mono.error(new IllegalStateException(
+                                REPOSITORY_ID_IS_MISSING_FOR_PULL_REQUEST + pullRequestId));
                     }
                     if (request.threadId() == null) {
                         return client.createPullRequestComment(repositoryId, pullRequestId, request.content());
@@ -182,7 +190,7 @@ public class PullRequestService {
                                         .orElseThrow(() -> new IllegalArgumentException(
                                                 "Comment thread " + threadId + " was not found on pull request "
                                                         + pullRequestId));
-                                if (targetThread.getComments() == null) {
+                                if (CollectionUtils.isEmpty(targetThread.getComments())) {
                                     throw new IllegalArgumentException(
                                             "Comment thread " + threadId + " has no parent comment");
                                 }
@@ -202,7 +210,22 @@ public class PullRequestService {
                             });
                 });
     }
-
+    
+    public Mono<Void> updatePullRequestThreadStatus(
+            int pullRequestId,
+            int threadId,
+            PullRequestCommentStatus status) {
+        return client.getPullRequestById(pullRequestId)
+                .flatMap(pr -> {
+                    String repositoryId = pr.getRepository() != null ? pr.getRepository().getId() : null;
+                    if (repositoryId == null) {
+                        return Mono.error(new IllegalStateException(
+                                REPOSITORY_ID_IS_MISSING_FOR_PULL_REQUEST + pullRequestId));
+                    }
+                    return client.updatePullRequestThreadStatus(repositoryId, pullRequestId, threadId, status);
+                });
+    }
+    
     /**
      * Returns work items linked to the given pull request with title, type and state.
      * The PR is fetched first to obtain the repository ID required by the API.
@@ -216,7 +239,7 @@ public class PullRequestService {
                 })
                 .onErrorReturn(List.of());
     }
-
+    
     /**
      * Returns branch policy evaluation results for the given pull request.
      * Policies with status other than "approved" or "notApplicable" are especially
@@ -224,13 +247,13 @@ public class PullRequestService {
      */
     public Mono<List<PolicyEvaluationDto>> getPolicyEvaluations(int pullRequestId) {
         return userContext.getProjectId().flatMap(projectId ->
-                client.getPolicyEvaluations(projectId, pullRequestId)
-                        .map(evals -> evals.stream()
-                                .filter(e -> !"notApplicable".equalsIgnoreCase(e.getStatus()))
-                                .map(this::toPolicyEvaluationDto)
-                                .toList()));
+                                                          client.getPolicyEvaluations(projectId, pullRequestId)
+                                                                  .map(evals -> evals.stream()
+                                                                          .filter(e -> !Strings.CI.equals("notApplicable", e.getStatus()))
+                                                                          .map(this::toPolicyEvaluationDto)
+                                                                          .toList()));
     }
-
+    
     private PolicyEvaluationDto toPolicyEvaluationDto(PolicyEvaluation e) {
         // policyType is at the evaluation root; fall back to configuration.type when absent
         String name = "Unknown policy";
@@ -242,7 +265,7 @@ public class PullRequestService {
         }
         return new PolicyEvaluationDto(name, e.getStatus(), e.isBlocking());
     }
-
+    
     /**
      * Returns PR counts grouped by the repository prefix rules defined in
      * azure.devops.repository-groups configuration.
@@ -258,14 +281,14 @@ public class PullRequestService {
      */
     public Mono<RepositoryGroupSummaryDto> getRepositoryGroupSummary() {
         return userContext.getUserId().flatMap(userId ->
-                Mono.zip(
-                        client.getPullRequests(PullRequestSearchCriteria.builder()
-                                .creatorId(userId).status("active").build()),
-                        client.getPullRequests(PullRequestSearchCriteria.builder()
-                                .reviewerId(userId).status("active").build()))
-                        .map(t -> toRepositoryGroupSummary(t.getT1(), t.getT2())));
+                                                       Mono.zip(
+                                                                       client.getPullRequests(PullRequestSearchCriteria.builder()
+                                                                                                      .creatorId(userId).status(ACTIVE).build()),
+                                                                       client.getPullRequests(PullRequestSearchCriteria.builder()
+                                                                                                      .reviewerId(userId).status(ACTIVE).build()))
+                                                               .map(t -> toRepositoryGroupSummary(t.getT1(), t.getT2())));
     }
-
+    
     private RepositoryGroupSummaryDto toRepositoryGroupSummary(
             List<AzurePullRequest> mine, List<AzurePullRequest> review) {
         // Build per-repository count map: repoName → [myCount, reviewCount]
@@ -276,16 +299,16 @@ public class PullRequestService {
         for (AzurePullRequest pr : review) {
             repoCounts.computeIfAbsent(repoName(pr), _ -> new int[2])[1]++;
         }
-
+        
         List<RepositoryGroupConfig> groupConfigs = props.getRepositoryGroups();
-
+        
         // Accumulator per configured group (preserving config order)
         Map<String, GroupAccumulator> groupMap = new LinkedHashMap<>();
         for (RepositoryGroupConfig gc : groupConfigs) {
             groupMap.put(gc.getName(), new GroupAccumulator(gc.getName()));
         }
         GroupAccumulator ungroupedAccumulator = new GroupAccumulator("Other");
-
+        
         // Route each repo to the correct group
         repoCounts.forEach((repo, c) -> {
             RepositoryCountDto repoCntDto = RepositoryCountDto.of(repo, c[0], c[1]);
@@ -296,28 +319,28 @@ public class PullRequestService {
                 ungroupedAccumulator.add(repoCntDto);
             }
         });
-
+        
         // Build response — skip empty groups
         List<RepositoryGroupDto> groups = groupMap.values().stream()
-                .filter(g -> !g.repositories.isEmpty())
+                .filter(g -> CollectionUtils.isNotEmpty(g.repositories))
                 .map(GroupAccumulator::toDto)
                 .toList();
-
-        RepositoryGroupDto ungrouped = ungroupedAccumulator.repositories.isEmpty()
+        
+        RepositoryGroupDto ungrouped = CollectionUtils.isEmpty(ungroupedAccumulator.repositories)
                 ? null
                 : ungroupedAccumulator.toDto();
-
+        
         return RepositoryGroupSummaryDto.of(groups, ungrouped);
     }
-
+    
     // ── Private helpers ────────────────────────────────────────────────────
-
+    
     private String repoName(AzurePullRequest pr) {
         return pr.getRepository() != null && pr.getRepository().getName() != null
                 ? pr.getRepository().getName()
-                : "Unknown";
+                : UNKNOWN;
     }
-
+    
     private Mono<GroupAccumulator.CompletedPullRequestBatch> getCompletedPullRequestPage(
             String userId, PullRequestQuery query) {
         int pageSize = query.pageSize();
@@ -330,39 +353,38 @@ public class PullRequestService {
                     int nextSkip = Math.addExact(skip, pageSize);
                     return fetchCompletedPullRequests(userId, nextSkip, 1, query.completedSince())
                             .map(nextPage -> new GroupAccumulator.CompletedPullRequestBatch(
-                                    pullRequests, !nextPage.isEmpty()));
+                                    pullRequests, CollectionUtils.isNotEmpty(nextPage)));
                 });
     }
-
+    
     private Mono<List<AzurePullRequest>> fetchCompletedPullRequests(
             String userId, int skip, int top, Instant completedSince) {
         return client.getPullRequests(PullRequestSearchCriteria.builder()
-                        .creatorId(userId)
-                        .status("completed")
-                        .queryTimeRangeType("closed")
-                        .minTime(completedSince)
-                        .top(top)
-                        .skip(skip)
-                        .build());
+                                              .creatorId(userId)
+                                              .status("completed")
+                                              .queryTimeRangeType(CLOSED)
+                                              .minTime(completedSince)
+                                              .top(top)
+                                              .skip(skip)
+                                              .build());
     }
-
+    
     /**
      * Returns the name of the first group whose prefixes contain a match for
      * the given repository name (case-insensitive startsWith).
      * Returns null if no group matches.
      */
     private String findGroup(String repoName, List<RepositoryGroupConfig> configs) {
-        String lowerRepo = repoName.toLowerCase();
         for (RepositoryGroupConfig config : configs) {
             for (String prefix : config.getPrefixes()) {
-                if (lowerRepo.startsWith(prefix.toLowerCase())) {
+                if (Strings.CI.startsWith(repoName, prefix)) {
                     return config.getName();
                 }
             }
         }
         return null;
     }
-
+    
     /**
      * Maps an AzurePullRequest to a PullRequestDto.
      *
@@ -373,25 +395,26 @@ public class PullRequestService {
      */
     private PullRequestDto toDto(AzurePullRequest pr, String userId) {
         String repo = repoName(pr);
-        String author = pr.getCreatedBy() != null ? pr.getCreatedBy().getDisplayName() : "Unknown";
+        String author = Objects.toString(
+                pr.getCreatedBy() == null ? null : pr.getCreatedBy().getDisplayName(), UNKNOWN);
         String url = buildPrLink(pr);
         String reviewerType = resolveReviewerType(pr, userId);
         String group = resolveGroup(repo);
         PullRequestDto.MergeInfo mergeInfo = buildMergeInfo(pr, userId);
-
+        
         return PullRequestDto.of(
                 pr.getPullRequestId(), pr.getTitle(), repo, pr.getStatus(),
                 pr.getCreationDate(), author, url, reviewerType, group, mergeInfo, pr.getClosedDate(),
                 normalizeTargetBranch(pr.getTargetRefName()));
     }
-
+    
     private String normalizeTargetBranch(String targetRefName) {
         String headsPrefix = "refs/heads/";
         return targetRefName != null && targetRefName.startsWith(headsPrefix)
                 ? targetRefName.substring(headsPrefix.length())
                 : targetRefName;
     }
-
+    
     private PullRequestCommentsDto toPullRequestCommentsDto(List<AzurePullRequestThread> threads) {
         List<AzurePullRequestThread> explicitCommentThreads = threads.stream()
                 .filter(thread -> !explicitComments(thread).isEmpty())
@@ -399,32 +422,31 @@ public class PullRequestService {
         int totalComments = explicitCommentThreads.size();
         return new PullRequestCommentsDto(
                 totalComments,
-                countThreads(explicitCommentThreads, "active"),
-                countThreads(explicitCommentThreads, "resolved", "fixed", "closed"),
-                   explicitCommentThreads.stream().map(this::toCommentThreadDto).toList());
+                countThreads(explicitCommentThreads, ACTIVE),
+                countThreads(explicitCommentThreads, "resolved", "fixed", CLOSED),
+                explicitCommentThreads.stream().map(this::toCommentThreadDto).toList());
     }
-
+    
     private List<AzurePullRequestThread.Comment> explicitComments(AzurePullRequestThread thread) {
-        return thread.getComments() == null
+        return CollectionUtils.isEmpty(thread.getComments())
                 ? List.of()
                 : thread.getComments().stream()
-                        .filter(Predicate.not(AzurePullRequestThread.Comment::isDeleted))
-                        .filter(this::isExplicitComment)
-                        .toList();
+                .filter(Predicate.not(AzurePullRequestThread.Comment::isDeleted))
+                .filter(this::isExplicitComment)
+                .toList();
     }
-
+    
     private boolean isExplicitComment(AzurePullRequestThread.Comment comment) {
-        return "text".equalsIgnoreCase(comment.getCommentType());
+        return Strings.CI.equals("text", comment.getCommentType());
     }
-
+    
     private int countThreads(List<AzurePullRequestThread> threads, String... statuses) {
         return (int) threads.stream()
-                .filter(thread -> thread.getStatus() != null
-                        && Arrays.stream(statuses)
-                                .anyMatch(status -> status.equalsIgnoreCase(thread.getStatus())))
+                .filter(thread -> Arrays.stream(statuses)
+                        .anyMatch(status -> Strings.CI.equals(status, thread.getStatus())))
                 .count();
     }
-
+    
     private PullRequestCommentsDto.CommentThread toCommentThreadDto(AzurePullRequestThread thread) {
         List<AzurePullRequestThread.Comment> comments = explicitComments(thread);
         Set<Integer> commentIds = comments.stream()
@@ -438,13 +460,12 @@ public class PullRequestService {
                 .toList();
         return new PullRequestCommentsDto.CommentThread(thread.getId(), thread.getStatus(), rootComments);
     }
-
+    
     private PullRequestCommentsDto.Comment toCommentDto(
             AzurePullRequestThread.Comment comment,
             List<AzurePullRequestThread.Comment> allComments) {
-        String author = comment.getAuthor() != null && comment.getAuthor().getDisplayName() != null
-                ? comment.getAuthor().getDisplayName()
-                : "Unknown";
+        String author = Objects.toString(
+                comment.getAuthor() == null ? null : comment.getAuthor().getDisplayName(), UNKNOWN);
         List<PullRequestCommentsDto.Comment> replies = allComments.stream()
                 .filter(reply -> Objects.equals(reply.getParentCommentId(), comment.getId()))
                 .map(reply -> toCommentDto(reply, allComments))
@@ -457,66 +478,66 @@ public class PullRequestService {
                 comment.isDeleted(),
                 replies);
     }
-
+    
     private PullRequestDto.MergeInfo buildMergeInfo(AzurePullRequest pr, String userId) {
-        String mergeStatus = pr.getMergeStatus() != null ? pr.getMergeStatus() : "notSet";
+        String mergeStatus = Objects.toString(pr.getMergeStatus(), "notSet");
         boolean draft = pr.isDraft();
         // Ready only when merge checks passed, not a draft, and no required reviewer is still pending
-        boolean readyToMerge = "succeeded".equalsIgnoreCase(mergeStatus)
+        boolean readyToMerge = Strings.CI.equals("succeeded", mergeStatus)
                 && !draft
                 && !pr.hasUnresolvedRequiredReviewers();
-
+        
         // Current user's vote (only meaningful for review PRs)
         String myVote = null;
-        if (userId != null && pr.getReviewers() != null) {
+        if (StringUtils.isNotBlank(userId) && CollectionUtils.isNotEmpty(pr.getReviewers())) {
             myVote = pr.getReviewers().stream()
-                    .filter(r -> userId.equalsIgnoreCase(r.getId()))
+                    .filter(r -> Strings.CI.equals(userId, r.getId()))
                     .findFirst()
                     .map(r -> mapVote(r.getVote()))
                     .orElse(null);
         }
-
+        
         // Auto-complete
-        String autoCompleteSetBy        = null;
+        String autoCompleteSetBy = null;
         String autoCompleteMergeStrategy = null;
-        boolean autoCompleteDeleteBranch      = false;
+        boolean autoCompleteDeleteBranch = false;
         boolean autoCompleteTransitionWorkItems = false;
         if (pr.getAutoCompleteSetBy() != null) {
             autoCompleteSetBy = pr.getAutoCompleteSetBy().getDisplayName();
             if (pr.getCompletionOptions() != null) {
-                autoCompleteMergeStrategy       = pr.getCompletionOptions().getMergeStrategy();
-                autoCompleteDeleteBranch        = pr.getCompletionOptions().isDeleteSourceBranch();
+                autoCompleteMergeStrategy = pr.getCompletionOptions().getMergeStrategy();
+                autoCompleteDeleteBranch = pr.getCompletionOptions().isDeleteSourceBranch();
                 autoCompleteTransitionWorkItems = pr.getCompletionOptions().isTransitionWorkItems();
             }
         }
-
+        
         return new PullRequestDto.MergeInfo(
                 mergeStatus, readyToMerge, draft, myVote,
                 autoCompleteSetBy, autoCompleteMergeStrategy,
                 autoCompleteDeleteBranch, autoCompleteTransitionWorkItems,
                 buildReviewerDtos(pr));
     }
-
+    
     /**
      * Maps the PR's raw reviewer list to DTOs, sorted required-first then by display name.
      */
     private List<ReviewerDto> buildReviewerDtos(AzurePullRequest pr) {
-        if (pr.getReviewers() == null) return List.of();
+        if (CollectionUtils.isEmpty(pr.getReviewers())) return List.of();
         return pr.getReviewers().stream()
                 .sorted((a, b) -> {
                     if (a.isRequired() != b.isRequired()) return a.isRequired() ? -1 : 1;
-                    String nameA = a.getDisplayName() != null ? a.getDisplayName() : "";
-                    String nameB = b.getDisplayName() != null ? b.getDisplayName() : "";
-                    return nameA.compareToIgnoreCase(nameB);
+                    return Strings.CI.compare(
+                            Objects.toString(a.getDisplayName(), UNKNOWN),
+                            Objects.toString(b.getDisplayName(), UNKNOWN));
                 })
                 .map(r -> new ReviewerDto(
-                        r.getDisplayName() != null ? r.getDisplayName() : "Unknown",
+                        Objects.toString(r.getDisplayName(), UNKNOWN),
                         mapVote(r.getVote()),
                         r.isRequired(),
                         r.isHasDeclined()))
                 .toList();
     }
-
+    
     /**
      * Maps Azure DevOps integer vote to a human-readable string.
      */
@@ -529,7 +550,7 @@ public class PullRequestService {
             default -> "NoVote";
         };
     }
-
+    
     /**
      * Resolves the configured group name for a repository.
      * Falls back to "Other" if no prefix matches or no groups are configured.
@@ -538,55 +559,55 @@ public class PullRequestService {
         String matched = findGroup(repo, props.getRepositoryGroups());
         return matched != null ? matched : "Other";
     }
-
+    
     /**
      * Finds the current user in the PR's reviewers list and returns
      * "Required" or "Optional". Returns null when userId is null or
      * the user is not found in the list.
      */
     private String resolveReviewerType(AzurePullRequest pr, String userId) {
-        if (userId == null || pr.getReviewers() == null) return null;
+        if (StringUtils.isBlank(userId) || CollectionUtils.isEmpty(pr.getReviewers())) return null;
         return pr.getReviewers().stream()
-                .filter(r -> userId.equalsIgnoreCase(r.getId()))
+                .filter(r -> Strings.CI.equals(userId, r.getId()))
                 .findFirst()
                 .map(r -> r.isRequired() ? "Required" : "Optional")
                 .orElse(null);
     }
-
+    
     private String buildPrLink(AzurePullRequest pr) {
-
+        
         return String.format(PR_LINK_FORMAT,
                              props.getOrganization().toLowerCase(),
                              pr.getRepository().getProject().name(),
                              pr.getRepository().getName(),
                              pr.getPullRequestId());
     }
-
+    
     // ── Inner accumulator (used only during grouping) ──────────────────────
-
+    
     private static class GroupAccumulator {
         final String name;
         final List<RepositoryCountDto> repositories = new ArrayList<>();
         int myTotal = 0;
         int reviewTotal = 0;
-
+        
         GroupAccumulator(String name) {
             this.name = name;
         }
-
+        
         void add(RepositoryCountDto repo) {
             repositories.add(repo);
             myTotal += repo.getMyCount();
             reviewTotal += repo.getReviewCount();
         }
-
+        
         RepositoryGroupDto toDto() {
             List<RepositoryCountDto> sorted = repositories.stream()
                     .sorted((a, b) -> a.getRepositoryName().compareToIgnoreCase(b.getRepositoryName()))
                     .toList();
             return RepositoryGroupDto.of(name, myTotal, reviewTotal, sorted);
         }
-
+        
         private record CompletedPullRequestBatch(List<AzurePullRequest> items, boolean hasNext) {
         }
     }

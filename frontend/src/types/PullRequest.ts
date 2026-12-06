@@ -108,6 +108,13 @@ export interface AddPullRequestCommentRequest {
   content: string;
 }
 
+export interface IdentityInfo {
+  id: string;
+  displayName: string;
+  email: string | null;
+  imageUrl: string | null;
+}
+
 /** Represents the payload from /api/dashboard/summary */
 export interface DashboardSummary {
   myActiveCount: number;

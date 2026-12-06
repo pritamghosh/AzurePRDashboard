@@ -6,6 +6,8 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.apache.commons.collections4.CollectionUtils;
+import org.apache.commons.lang3.Strings;
 
 import java.util.List;
 
@@ -29,6 +31,7 @@ public class AzurePullRequest {
     private boolean draft;
     private Repository repository;
     private Identity createdBy;
+    private Identity closedBy;
     private Identity autoCompleteSetBy;
     private List<Reviewer> reviewers;
     private CompletionOptions completionOptions;
@@ -45,7 +48,7 @@ public class AzurePullRequest {
      * is actively blocking the merge.
      */
     public boolean isRejectedByPolicy() {
-        return "rejectedByPolicy".equalsIgnoreCase(mergeStatus);
+        return Strings.CI.equals("rejectedByPolicy", mergeStatus);
     }
 
     /**
@@ -57,7 +60,7 @@ public class AzurePullRequest {
      * means the requirement is unresolved.
      */
     public boolean hasUnresolvedRequiredReviewers() {
-        if (reviewers == null) return false;
+        if (CollectionUtils.isEmpty(reviewers)) return false;
         return reviewers.stream()
                 .anyMatch(r -> r.isRequired() && r.getVote() != 10);
     }
@@ -82,6 +85,7 @@ public class AzurePullRequest {
         private String displayName;
         private String id;
         private String uniqueName;
+        private String imageUrl;
     }
 
     /**
@@ -93,6 +97,8 @@ public class AzurePullRequest {
     public static class Reviewer {
         private String id;
         private String displayName;
+        private String uniqueName;
+        private String imageUrl;
         @JsonAlias("isRequired")
         private boolean required;
         private boolean hasDeclined;
