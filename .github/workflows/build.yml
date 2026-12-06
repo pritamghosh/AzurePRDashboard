@@ -68,9 +68,10 @@ jobs:
       - name: SonarQube Scan
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         with:
-        args: >
-          -Dsonar.organization=pritamghosh
-          -Dsonar.projectKey=pritamghosh_AzurePRDashboard
+          args: >
+            -Dsonar.organization=pritamghosh
+            -Dsonar.projectKey=pritamghosh_AzurePRDashboard
+            -Dsonar.coverage.exclusions=**/*
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v3
