@@ -4,7 +4,7 @@ on:
   push:
     branches: [ master, main, develop ]
   pull_request:
-    branches: [ master, main, develop, feature/azure-pr-devops-init ]
+    branches: [ ** ]
 
 jobs:
   build:
