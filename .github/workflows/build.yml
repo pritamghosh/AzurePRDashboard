@@ -63,14 +63,14 @@ jobs:
           path: target/*.jar
           retention-days: 30
 
-      - uses: SonarSource/sonarqube-auth-action@v2
-
+      - uses: SonarSource/sonarqube-auth-action@57f93c73fe9a63077e3c52c9c222286ec0466070
+        id: auth
       - name: SonarQube Scan
-        uses: SonarSource/sonarqube-scan-action@v6
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         with:
-          args: >
-            -Dsonar.organization=pritamghosh
-            -Dsonar.projectKey=pritamghosh_AzurePRDashboard
+        args: >
+          -Dsonar.organization=pritamghosh
+          -Dsonar.projectKey=pritamghosh_AzurePRDashboard
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v3
