@@ -47,14 +47,17 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-sonar
 
-      - name: Build Backend
-        run: mvn clean package -DskipTests
+      - uses: SonarSource/sonarqube-auth-action@57f93c73fe9a63077e3c52c9c222286ec0466070
+        id: auth
 
+      - name: Build Backend
+        run: mvn clean package sonar:sonar
       # Uncomment if your React app is not built by Maven
       #- name: Build Frontend
       #  run: |
       #    cd frontend
       #    npm ci
+
       #    npm run build
 
       - name: Upload JAR Artifacts
@@ -64,16 +67,13 @@ jobs:
           name: jar-artifacts
           path: target/*.jar
           retention-days: 30
-
-      - uses: SonarSource/sonarqube-auth-action@57f93c73fe9a63077e3c52c9c222286ec0466070
-        id: auth
-      - name: SonarQube Scan
-        uses: SonarSource/sonarqube-scan-action@v8 # v8.5.1
-        with:
-          args: >
-            -Dsonar.organization=pritamghosh
-            -Dsonar.projectKey=pritamghosh_AzurePRDashboard
-            -Dsonar.coverage.exclusions=**/*
+#      - name: SonarQube Scan
+#        uses: SonarSource/sonarqube-scan-action@v8 # v8.5.1
+#        with:
+#          args: >
+#            -Dsonar.organization=pritamghosh
+#            -Dsonar.projectKey=pritamghosh_AzurePRDashboard
+#            -Dsonar.coverage.exclusions=**/*
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
