@@ -1,3 +1,10 @@
+/*
+ * Copyright © 2026 Pritam Ghosh.
+ *
+ * Licensed under the MIT License.
+ * See the LICENSE file in the project root for license information.
+ */
+
 package io.github.pritamghosh.azuredashboard.client;
 
 import java.time.Instant;
@@ -7,21 +14,24 @@ import lombok.Getter;
 
 /**
  * Encapsulates all Azure DevOps Pull Request search criteria query parameters.
- *
- * <p>Maps directly to the searchCriteria.* parameters accepted by:
- * GET https://dev.azure.com/{org}/{project}/_apis/git/pullrequests
  */
 @Getter
 @Builder
 public class PullRequestSearchCriteria {
 
-    /** Filter PRs created by this user GUID. */
+    /**
+     * Filter PRs created by this user GUID.
+     */
     private String creatorId;
 
-    /** Filter PRs where this user GUID is a reviewer. */
+    /**
+     * Filter PRs where this user GUID is a reviewer.
+     */
     private String reviewerId;
 
-    /** Filter to a specific repository by GUID. */
+    /**
+     * Filter to a specific repository by GUID.
+     */
     private String repositoryId;
 
     /**
@@ -44,13 +54,19 @@ public class PullRequestSearchCriteria {
      */
     private String sourceRefName;
 
-    /** Filter by source repository GUID (for cross-repo PRs). */
+    /**
+     * Filter by source repository GUID (for cross-repo PRs).
+     */
     private String sourceRepositoryId;
 
-    /** Selects which timestamp field to filter, such as "created" or "closed". */
+    /**
+     * Selects which timestamp field to filter, such as "created" or "closed".
+     */
     private String queryTimeRangeType;
 
-    /** Lower bound for the selected timestamp field. */
+    /**
+     * Lower bound for the selected timestamp field.
+     */
     private Instant minTime;
 
     /**
@@ -58,10 +74,14 @@ public class PullRequestSearchCriteria {
      */
     private Integer top;
 
-    /** Number of results to skip (for pagination). */
+    /**
+     * Number of results to skip (for pagination).
+     */
     private Integer skip;
 
-    /** Whether to include _links in the response. Defaults to true. */
+    /**
+     * Whether to include _links in the response. Defaults to true.
+     */
     @Builder.Default
     private Boolean includeLinks = Boolean.TRUE;
 }

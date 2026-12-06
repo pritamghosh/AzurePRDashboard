@@ -1,19 +1,20 @@
-package io.github.pritamghosh.azuredashboard.model;
+/*
+ * Copyright © 2026 Pritam Ghosh.
+ *
+ * Licensed under the MIT License.
+ * See the LICENSE file in the project root for license information.
+ */
 
-import lombok.AllArgsConstructor;
-import lombok.Getter;
+package io.github.pritamghosh.azuredashboard.model;
 
 /**
  * Lightweight reviewer summary sent to the frontend with each pull request.
  * vote values: Approved | ApprovedWithSuggestions | WaitingForAuthor | Rejected | NoVote
+ *
+ * @param displayName reviewer's display name
+ * @param vote Human-readable vote string mapped from the Azure DevOps integer vote
+ * @param required whether the reviewer must approve the pull request
+ * @param hasDeclined whether the reviewer has declined the review
  */
-@Getter
-@AllArgsConstructor
-public class ReviewerDto {
-    private final String displayName;
-    /** Human-readable vote string mapped from the Azure DevOps integer vote. */
-    private final String vote;
-    private final boolean required;
-    private final boolean hasDeclined;
+public record ReviewerDto(String displayName, String vote, boolean required, boolean hasDeclined) {
 }
-

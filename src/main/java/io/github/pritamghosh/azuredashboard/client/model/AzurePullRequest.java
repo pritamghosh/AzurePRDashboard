@@ -1,4 +1,13 @@
+/*
+ * Copyright © 2026 Pritam Ghosh.
+ *
+ * Licensed under the MIT License.
+ * See the LICENSE file in the project root for license information.
+ */
+
 package io.github.pritamghosh.azuredashboard.client.model;
+
+import java.util.List;
 
 import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
@@ -8,8 +17,6 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.Strings;
-
-import java.util.List;
 
 /**
  * Represents a single Pull Request from the Azure DevOps Git API response.
@@ -36,7 +43,9 @@ public class AzurePullRequest {
     private List<Reviewer> reviewers;
     private CompletionOptions completionOptions;
 
-    /** Field-level @JsonProperty required for Jackson to deserialise "_links". */
+    /**
+     * Field-level @JsonProperty required for Jackson to deserialise "_links".
+     */
     @JsonProperty("_links")
     private Links links;
 
@@ -46,6 +55,8 @@ public class AzurePullRequest {
      * Returns {@code true} when the Azure DevOps merge-status is
      * {@code "rejectedByPolicy"}, indicating at least one branch policy
      * is actively blocking the merge.
+     *
+     * @return whether a branch policy is actively blocking the merge
      */
     public boolean isRejectedByPolicy() {
         return Strings.CI.equals("rejectedByPolicy", mergeStatus);
@@ -55,31 +66,53 @@ public class AzurePullRequest {
      * Returns {@code true} when the PR has at least one <em>required</em>
      * reviewer who has not yet approved (vote ≠ 10).
      *
-     * <p>A vote of {@code 10} means "Approved"; any other value (including
+     *<p>A vote of {@code 10} means "Approved"; any other value (including
      * {@code 0} = NoVote, {@code -5} = WaitingForAuthor, {@code -10} = Rejected)
      * means the requirement is unresolved.
+     *
+     * @return whether a required reviewer has not approved
      */
     public boolean hasUnresolvedRequiredReviewers() {
-        if (CollectionUtils.isEmpty(reviewers)) return false;
+        if (CollectionUtils.isEmpty(reviewers)) {
+            return false;
+        }
         return reviewers.stream()
                 .anyMatch(r -> r.isRequired() && r.getVote() != 10);
     }
 
     // ── Nested types ───────────────────────────────────────────────────────
 
-    @Getter @Setter @NoArgsConstructor
+    /**
+     * Repository metadata associated with a pull request.
+     */
+    @Getter
+    @Setter
+    @NoArgsConstructor
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class Repository {
         private String name;
         private String id;
-        /** The project that owns this repository — provides the project GUID. */
+        /**
+         * The project that owns this repository — provides the project GUID.
+         */
         private ProjectDetails project;
     }
 
-    /** Lightweight project reference carrying the GUID and display name. */
-    public record ProjectDetails(String id, String name) {}
+    /**
+     * Lightweight project reference carrying the GUID and display name.
+     *
+     * @param id   project GUID
+     * @param name project display name
+     */
+    public record ProjectDetails(String id, String name) {
+    }
 
-    @Getter @Setter @NoArgsConstructor
+    /**
+     * User or service identity embedded in an Azure DevOps response.
+     */
+    @Getter
+    @Setter
+    @NoArgsConstructor
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class Identity {
         private String displayName;
@@ -89,10 +122,12 @@ public class AzurePullRequest {
     }
 
     /**
-     * isRequired=true → reviewer's approval is mandatory to complete the PR.
-     * vote: 10=Approved, 5=ApprovedWithSuggestions, 0=NoVote, -5=WaitingForAuthor, -10=Rejected
+     * Azure DevOps reviewer details, including required status and vote.
+     * Vote values: 10=Approved, 5=ApprovedWithSuggestions, 0=NoVote, -5=WaitingForAuthor, -10=Rejected.
      */
-    @Getter @Setter @NoArgsConstructor
+    @Getter
+    @Setter
+    @NoArgsConstructor
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class Reviewer {
         private String id;
@@ -107,25 +142,43 @@ public class AzurePullRequest {
         private int vote;
     }
 
-    /** Merge completion options set when auto-complete is configured. */
-    @Getter @Setter @NoArgsConstructor
+    /**
+     * Merge completion options set when auto-complete is configured.
+     */
+    @Getter
+    @Setter
+    @NoArgsConstructor
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class CompletionOptions {
         private boolean deleteSourceBranch;
         private boolean squashMerge;
-        /** noFastForward | squash | rebase | rebaseMerge */
+        /**
+         * Supported merge strategies: {@code noFastForward}, {@code squash}, {@code rebase}, and {@code rebaseMerge}.
+         */
         private String mergeStrategy;
-        /** When true, linked work items are automatically closed on PR completion. */
+        /**
+         * When true, linked work items are automatically closed on PR completion.
+         */
         private boolean transitionWorkItems;
     }
 
-    @Getter @Setter @NoArgsConstructor
+    /**
+     * Link collection returned with an Azure DevOps pull request.
+     */
+    @Getter
+    @Setter
+    @NoArgsConstructor
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class Links {
         private HrefData web;
     }
 
-    @Getter @Setter @NoArgsConstructor
+    /**
+     * A URL value in the Azure DevOps link collection.
+     */
+    @Getter
+    @Setter
+    @NoArgsConstructor
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class HrefData {
         private String href;
