@@ -1,33 +1,121 @@
-name: Maven Build and Package
+name: Maven Build and Security Analysis
 
 on:
   push:
-    branches: [ master, main, develop ]
+    branches:
+      - main
+      - master
+      - develop
   pull_request:
-    branches: [ master, main, develop ]
+
+permissions:
+  contents: read
+
+env:
+  JAVA_VERSION: 25
+  NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
 
 jobs:
-  build:
+  build-and-analyze:
     runs-on: ubuntu-latest
-    
+    permissions:
+      contents: read
+      id-token: write
+      security-events: write
+
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
-      - name: Set up JDK 25
-        uses: actions/setup-java@v4
+      - name: Set up JDK
+        uses: actions/setup-java@v5
         with:
-          java-version: '25'
-          distribution: 'temurin'
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
           cache: maven
 
-      - name: Build with Maven
-        run: mvn clean package -DskipTests
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: java,javascript-typescript
 
-      - name: Upload JAR artifacts
-        uses: actions/upload-artifact@v4
+      - name: Cache SonarQube packages
+        uses: actions/cache@v5
+        with:
+          path: ~/.sonar/cache
+          key: ${{ runner.os }}-sonar
+          restore-keys: |
+            ${{ runner.os }}-sonar
+
+      - uses: SonarSource/sonarqube-auth-action@57f93c73fe9a63077e3c52c9c222286ec0466070
+        id: auth
+
+      - name: Build Backend
+        run: mvn clean package sonar:sonar
+      # Uncomment if your React app is not built by Maven
+      #- name: Build Frontend
+      #  run: |
+      #    cd frontend
+      #    npm ci
+
+      #    npm run build
+
+      - name: Upload JAR Artifacts
         if: success()
+        uses: actions/upload-artifact@v7
         with:
           name: jar-artifacts
           path: target/*.jar
           retention-days: 30
+#      - name: SonarQube Scan
+#        uses: SonarSource/sonarqube-scan-action@v8 # v8.5.1
+#        with:
+#          args: >
+#            -Dsonar.organization=pritamghosh
+#            -Dsonar.projectKey=pritamghosh_AzurePRDashboard
+#            -Dsonar.coverage.exclusions=**/*
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v4
+
+  dependency-check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+
+      - name: Restore Dependency Check Cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.dependency-check
+          key: nvd-cache-${{ runner.os }}
+          restore-keys: |
+            nvd-cache-${{ runner.os }}
+
+      - name: Run Dependency Check
+        run: |
+          mvn org.owasp:dependency-check-maven:check \
+            -Dformats=HTML,JSON,XML,SARIF
+
+      - name: Upload SARIF Report
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: target/dependency-check-report.sarif
+
+      - name: Upload Dependency Check Reports
+        uses: actions/upload-artifact@v7
+        with:
+          name: dependency-check-reports
+          path: |
+            target/dependency-check-report.html
+            target/dependency-check-report.xml
+            target/dependency-check-report.json
+            target/dependency-check-report.sarif

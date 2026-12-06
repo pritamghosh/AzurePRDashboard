@@ -7,7 +7,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.0.6</version>
+        <version>4.2.0</version>
         <relativePath/>
     </parent>
 
@@ -22,6 +22,9 @@
         <node.version>v22.14.0</node.version>
         <npm.version>10.9.2</npm.version>
         <frontend-maven-plugin.version>1.15.1</frontend-maven-plugin.version>
+        <sonar.organization>pritamghosh</sonar.organization>
+        <sonar.projectKey>pritamghosh_AzurePRDashboard</sonar.projectKey>
+        <sonar.coverage.exclusions>**/*</sonar.coverage.exclusions>
     </properties>
 
     <dependencies>
@@ -186,6 +189,19 @@
                         </configuration>
                     </execution>
                 </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.owasp</groupId>
+                <artifactId>dependency-check-maven</artifactId>
+                <version>12.1.8</version>
+                <configuration>
+                    <!--suppress UnresolvedMavenProperty -->
+                    <nvdApiKey>${env.NVD_API_KEY}</nvdApiKey>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.sonarsource.scanner.maven</groupId>
+                <artifactId>sonar-maven-plugin</artifactId>
             </plugin>
         </plugins>
     </build>

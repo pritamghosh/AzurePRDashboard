@@ -278,11 +278,11 @@ const App: React.FC = () => {
 
   const loadCompletedPage = (pageIndex: number) => {
     if (!myCompletedPRPage) return;
-    loadCompletedPRs({ page: pageIndex + 1, pageSize: myCompletedPRPage.pageSize });
+    void loadCompletedPRs({ page: pageIndex + 1, pageSize: myCompletedPRPage.pageSize });
   };
 
   const changeCompletedPageSize = (pageSize: number) => {
-    loadCompletedPRs({ page: 1, pageSize });
+    void loadCompletedPRs({ page: 1, pageSize });
   };
 
   useEffect(() => {

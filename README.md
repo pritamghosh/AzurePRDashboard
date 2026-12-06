@@ -373,6 +373,8 @@ mvn clean package
 
 That's it. The JAR is self-contained and ready to run.
 
+The CI SonarQube scan excludes all source files from coverage metrics; other static analysis remains enabled.
+
 ---
 
 ## How Azure DevOps Authentication Works
