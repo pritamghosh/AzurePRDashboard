@@ -15,6 +15,7 @@ public record PullRequestCommentsDto(
             int id,
             String content,
             String author,
+            String authorImageUrl,
             Integer parentCommentId,
             boolean deleted,
             List<Comment> replies) {

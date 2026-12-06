@@ -66,7 +66,7 @@ export const fetchPolicyEvaluations = (id: number): Promise<PolicyEvaluation[]> 
 export const fetchCurrentUser = (): Promise<UserInfo> =>
   api.get<UserInfo>('/api/user').then((res) => res.data);
 
-/** Fetches an identity by its Azure DevOps ID; returns null when it is not cached yet. */
+/** Fetches an identity by its Azure DevOps ID; returns null when Azure DevOps has no match. */
 export const fetchIdentityById = async (id: string): Promise<IdentityInfo | null> => {
   try {
     const response = await api.get<IdentityInfo>(`/api/identities/${encodeURIComponent(id)}`);
@@ -79,7 +79,7 @@ export const fetchIdentityById = async (id: string): Promise<IdentityInfo | null
   }
 };
 
-/** Finds cached identities whose display names begin with the query, case-insensitively. */
+/** Searches Azure DevOps by display-name prefix; a blank query returns up to 20 users. */
 export const searchIdentities = (query: string): Promise<IdentityInfo[]> =>
   api.get<IdentityInfo[]>('/api/identities/search', { params: { query } }).then((res) => res.data);
 

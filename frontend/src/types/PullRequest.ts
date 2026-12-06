@@ -2,6 +2,7 @@
 export interface UserInfo {
   id: string;
   displayName: string;
+  imageUrl: string | null;
 }
 
 /** UI sections enabled by the Spring application configuration. */
@@ -84,6 +85,7 @@ export interface PullRequestComment {
   id: number;
   content: string | null;
   author: string;
+  authorImageUrl: string | null;
   parentCommentId: number | null;
   deleted: boolean;
   replies: PullRequestComment[];
@@ -113,6 +115,7 @@ export interface IdentityInfo {
   displayName: string;
   email: string | null;
   imageUrl: string | null;
+  jobTitle: string | null;
 }
 
 /** Represents the payload from /api/dashboard/summary */

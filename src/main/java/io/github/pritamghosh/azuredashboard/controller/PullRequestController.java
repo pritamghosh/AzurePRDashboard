@@ -3,7 +3,7 @@ package io.github.pritamghosh.azuredashboard.controller;
 import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.util.List;
 
 import io.github.pritamghosh.azuredashboard.config.AzureDevOpsProperties;
@@ -12,8 +12,8 @@ import io.github.pritamghosh.azuredashboard.model.AddPullRequestCommentRequest;
 import io.github.pritamghosh.azuredashboard.model.DashboardSummaryDto;
 import io.github.pritamghosh.azuredashboard.model.DashboardSummaryRequest;
 import io.github.pritamghosh.azuredashboard.model.PolicyEvaluationDto;
-import io.github.pritamghosh.azuredashboard.model.PullRequestDto;
 import io.github.pritamghosh.azuredashboard.model.PullRequestCommentsDto;
+import io.github.pritamghosh.azuredashboard.model.PullRequestDto;
 import io.github.pritamghosh.azuredashboard.model.PullRequestPage;
 import io.github.pritamghosh.azuredashboard.model.PullRequestQuery;
 import io.github.pritamghosh.azuredashboard.model.RepositoryGroupSummaryDto;
@@ -50,11 +50,10 @@ public class PullRequestController {
     private final CurrentUserContext userContext;
     private final AzureDevOpsProperties properties;
 
-    /** Returns the current authenticated user's id and display name. GET /api/user */
+    /** Returns the current authenticated user's id, display name, and image URL. GET /api/user */
     @GetMapping("/user")
     public Mono<UserDto> getCurrentUser() {
-        return Mono.zip(userContext.getUserId(), userContext.getDisplayName())
-                .map(identity -> new UserDto(identity.getT1(), identity.getT2()));
+        return userContext.getUserInfo();
     }
 
     /**
@@ -86,7 +85,7 @@ public class PullRequestController {
         try {
             Instant now = Instant.now();
             Instant completedSince = timeframe == null
-                    ? now.atZone(ZoneOffset.systemDefault())
+                    ? now.atZone(ZoneId.systemDefault())
                             .minus(properties.getPr().getMy().getCompleted().defaultTimeframe())
                             .toInstant()
                     : now.minus(timeframe);

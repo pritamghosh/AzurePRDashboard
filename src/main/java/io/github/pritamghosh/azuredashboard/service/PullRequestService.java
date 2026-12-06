@@ -474,6 +474,7 @@ public class PullRequestService {
                 comment.getId(),
                 comment.getContent(),
                 author,
+                comment.getAuthor() == null ? null : comment.getAuthor().getImageUrl(),
                 comment.getParentCommentId(),
                 comment.isDeleted(),
                 replies);

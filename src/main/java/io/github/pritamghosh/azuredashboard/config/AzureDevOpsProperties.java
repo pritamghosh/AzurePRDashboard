@@ -35,7 +35,7 @@ public class AzureDevOpsProperties {
      * API version for preview-only endpoints (e.g. policy/evaluations).
      * These endpoints require the {@code -preview} suffix even on newer API versions.
      */
-    private String policyApiVersion = "7.1-preview.1";
+    private String policyVersion = "7.1-preview.1";
 
     /**
      * When {@code true}, every outgoing WebClient request (URL + headers) and

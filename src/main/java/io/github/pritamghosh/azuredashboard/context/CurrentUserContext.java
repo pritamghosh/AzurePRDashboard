@@ -2,6 +2,8 @@ package io.github.pritamghosh.azuredashboard.context;
 
 import io.github.pritamghosh.azuredashboard.client.AzureDevOpsClient;
 import io.github.pritamghosh.azuredashboard.client.model.ConnectionData;
+import io.github.pritamghosh.azuredashboard.config.AzureDevOpsProperties;
+import io.github.pritamghosh.azuredashboard.model.UserDto;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -17,6 +19,7 @@ import reactor.core.publisher.Mono;
 public class CurrentUserContext {
 
     private final AzureDevOpsClient client;
+    private final AzureDevOpsProperties props;
     private Mono<Identity> identity;
 
     public Mono<String> getUserId() {
@@ -25,6 +28,13 @@ public class CurrentUserContext {
 
     public Mono<String> getDisplayName() {
         return resolve().map(Identity::displayName);
+    }
+
+    public Mono<UserDto> getUserInfo() {
+        return resolve().map(id -> new UserDto(
+                id.userId(),
+                id.displayName(),
+                id.imageUrl()));
     }
 
     public Mono<String> getProjectId() {
@@ -47,6 +57,7 @@ public class CurrentUserContext {
                             Identity resolved = new Identity(
                                     user.getId(),
                                     user.getProviderDisplayName(),
+                                    "https://dev.azure.com/%s/_apis/GraphProfile/MemberAvatars/%s".formatted(props.getOrganization(), user.getSubjectDescriptor()),
                                     result.getT2());
                             log.info("Resolved: {} ({}) — projectId={}",
                                     resolved.displayName(), resolved.userId(), resolved.projectId());
@@ -65,6 +76,6 @@ public class CurrentUserContext {
         });
     }
 
-    private record Identity(String userId, String displayName, String projectId) {
+    private record Identity(String userId, String displayName, String imageUrl, String projectId) {
     }
 }

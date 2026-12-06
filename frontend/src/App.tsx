@@ -383,7 +383,11 @@ const App: React.FC = () => {
           {currentUser && (
             <Tooltip title={currentUser.displayName}>
               <Box display="flex" alignItems="center" gap={1} ml={2}>
-                <Avatar sx={{ width: 30, height: 30, fontSize: '0.85rem', bgcolor: 'primary.light' }}>
+                <Avatar
+                  src={currentUser.imageUrl || undefined}
+                  alt={currentUser.displayName}
+                  sx={{ width: 30, height: 30, fontSize: '0.85rem', bgcolor: 'primary.light' }}
+                >
                   {currentUser.displayName.split(' ').map((n) => n[0]).join('').slice(0, 2).toUpperCase()}
                 </Avatar>
                 <Typography variant="body2" color="inherit" sx={{ display: { xs: 'none', sm: 'block' } }}>

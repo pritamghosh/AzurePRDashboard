@@ -3,23 +3,29 @@ package io.github.pritamghosh.azuredashboard.client;
 import java.net.URI;
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.github.pritamghosh.azuredashboard.client.model.AzurePullRequest;
 import io.github.pritamghosh.azuredashboard.client.model.AzurePullRequestResponse;
 import io.github.pritamghosh.azuredashboard.client.model.AzurePullRequestThread;
 import io.github.pritamghosh.azuredashboard.client.model.ConnectionData;
 import io.github.pritamghosh.azuredashboard.config.AzureDevOpsProperties;
-import io.github.pritamghosh.azuredashboard.context.IdentityMapContext;
+import io.github.pritamghosh.azuredashboard.model.IdentityDto;
 import io.github.pritamghosh.azuredashboard.model.PullRequestCommentStatus;
 import io.github.pritamghosh.azuredashboard.model.WorkItemDto;
+import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.RequiredArgsConstructor;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
+import org.apache.commons.lang3.BooleanUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
@@ -42,13 +48,16 @@ public class AzureDevOpsClient {
     
     public static final String API_VERSION = "api-version";
     public static final String UNKNOWN = "Unknown";
+    private static final int IDENTITY_SEARCH_LIMIT = 20;
+    private static final Pattern UUID_PATTERN =
+            Pattern.compile("(?i)[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}");
+    public static final String PROPERTIES = "properties";
     @Qualifier("azureDevOpsWebClient")
     private final WebClient azureClient;
     private final AzureDevOpsProperties props;
-    private final IdentityMapContext identityMapContext;
-
+    
     // ── Identity ───────────────────────────────────────────────────────────
-
+    
     /**
      * Fetches the authenticated user's identity via the connectionData endpoint.
      * Returns the full AuthenticatedUser so callers can access id + displayName
@@ -59,16 +68,82 @@ public class AzureDevOpsClient {
                 .uri("/_apis/connectionData")
                 .retrieve()
                 .bodyToMono(ConnectionData.class)
-                .map(ConnectionData::getAuthenticatedUser)
-                .doOnNext(user -> identityMapContext.updateIdentity(
-                        user.getId(),
-                        user.getProviderDisplayName(),
-                        user.getUniqueName(),
-                        user.getImageUrl()));
+                .map(ConnectionData::getAuthenticatedUser);
     }
-
+    
+    /**
+     * Searches Azure DevOps identities through IdentityPicker without caching the results.
+     */
+    public Mono<List<IdentityDto>> searchAzureIdentities(String query) {
+        String identityQuery = StringUtils.defaultString(query);
+        return searchAzureIdentities(identityQuery, false);
+    }
+    
+    public Mono<IdentityDto> getAzureIdentityById(String id) {
+        return searchAzureIdentities(id, true)
+                .flatMap(identities -> Mono.justOrEmpty(identities.stream()
+                                                                .filter(identity -> identity.id().equalsIgnoreCase(id))
+                                                                .findFirst()));
+    }
+    
+    public Mono<List<IdentityDto>> getMyRecentIdentities() {
+        return azureClient.get()
+                .uri(uriBuilder -> uriBuilder
+                        .path("/_apis/IdentityPicker/Identities/me/mru/common")
+                        .queryParam("operationScopes", "ims")
+                        .queryParam(PROPERTIES, "DisplayName")
+                        .queryParam(PROPERTIES, "Active")
+                        .queryParam(PROPERTIES, "JobTitle")
+                        .queryParam(PROPERTIES, "Mail")
+                        .queryParam(PROPERTIES, "SubjectDescriptor")
+                        .queryParam(API_VERSION, props.getPolicyVersion())
+                        .build())
+                .retrieve()
+                .bodyToMono(IdentityPickerResponse.class)
+                .map(response -> CollectionUtils.emptyIfNull(response.mruIdentities).stream()
+                        .filter(Objects::nonNull)
+                        .map(this::toIdentityDto)
+                        .filter(IdentityDto::active)
+                        .toList());
+    }
+    
+    private Mono<List<IdentityDto>> searchAzureIdentities(String query, boolean identityIdQuery) {
+        return azureClient.post()
+                .uri(uriBuilder -> uriBuilder
+                        .path("/_apis/IdentityPicker/Identities")
+                        .queryParam(API_VERSION, props.getPolicyVersion())
+                        .build())
+                .bodyValue(new IdentityPickerSearchRequest(
+                        query,
+                        List.of("user"),
+                        List.of("ims", "source"),
+                        new IdentityPickerOptions(5, 40),
+                        List.of("DisplayName", "Mail", "JobTitle", "Active", "SubjectDescriptor"),
+                        identityIdQuery ? "uid" : null))
+                .retrieve()
+                .bodyToMono(IdentityPickerResponse.class)
+                .map(response -> CollectionUtils.emptyIfNull(response.results).stream()
+                        .filter(Objects::nonNull)
+                        .flatMap(result -> CollectionUtils.emptyIfNull(result.getIdentities()).stream())
+                        .map(this::toIdentityDto)
+                        .filter(identity -> identityIdQuery || identity.active()
+                                || StringUtils.startsWithIgnoreCase(identity.displayName(), query)
+                                || StringUtils.startsWithIgnoreCase(identity.email(), query))
+                        .toList());
+    }
+    
+    private IdentityDto toIdentityDto(IdentityPickerIdentity identity) {
+        return new IdentityDto(
+                identity.localId(),
+                identity.displayName(),
+                identity.mail(),
+                "https://dev.azure.com/%s/_apis/GraphProfile/MemberAvatars/%s".formatted(props.getOrganization(), identity.subjectDescriptor),
+                identity.jobTitle(),
+                BooleanUtils.toBoolean(identity.active()));
+    }
+    
     // ── Pull Requests — list ────────────────────────────────────────────────
-
+    
     /**
      * Queries pull requests using a {@link PullRequestSearchCriteria} object.
      * All optional fields are only appended to the request when non-null.
@@ -81,12 +156,11 @@ public class AzureDevOpsClient {
                 .bodyToMono(AzurePullRequestResponse.class)
                 .map(r -> CollectionUtils.isEmpty(r.getValue())
                         ? List.<AzurePullRequest>of()
-                        : r.getValue())
-                .doOnNext(identityMapContext::enqueuePullRequests);
+                        : r.getValue());
     }
-
+    
     // ── Pull Requests — single ──────────────────────────────────────────────
-
+    
     /**
      * Fetches a single pull request by its numeric ID.
      * API: GET /{project}/_apis/git/pullrequests/{pullRequestId}
@@ -100,10 +174,9 @@ public class AzureDevOpsClient {
                         .queryParam(API_VERSION, props.getApiVersion())
                         .build(props.getProject(), pullRequestId))
                 .retrieve()
-                .bodyToMono(AzurePullRequest.class)
-                .doOnNext(pullRequest -> identityMapContext.enqueuePullRequests(List.of(pullRequest)));
+                .bodyToMono(AzurePullRequest.class);
     }
-
+    
     /**
      * Fetches comment threads for a pull request.
      * API: GET /{project}/_apis/git/repositories/{repoId}/pullRequests/{pullRequestId}/threads
@@ -118,10 +191,9 @@ public class AzureDevOpsClient {
                 .bodyToMono(PullRequestThreadListResponse.class)
                 .map(response -> CollectionUtils.isEmpty(response.getValue())
                         ? List.<AzurePullRequestThread>of()
-                        : response.getValue())
-                .doOnNext(identityMapContext::enqueueThreads);
+                        : response.getValue());
     }
-
+    
     /**
      * Adds a reply to an existing pull request comment thread.
      * API: POST /{project}/_apis/git/repositories/{repoId}/pullRequests/{prId}/threads/{threadId}/comments
@@ -142,7 +214,7 @@ public class AzureDevOpsClient {
                 .toBodilessEntity()
                 .then();
     }
-
+    
     /**
      * Creates a new top-level comment thread on a pull request.
      * API: POST /{project}/_apis/git/repositories/{repoId}/pullRequests/{prId}/threads
@@ -158,7 +230,7 @@ public class AzureDevOpsClient {
                 .toBodilessEntity()
                 .then();
     }
-
+    
     /**
      * Marks a pull request comment thread as fixed.
      * API: PATCH /{project}/_apis/git/repositories/{repoId}/pullRequests/{prId}/threads/{threadId}
@@ -178,14 +250,14 @@ public class AzureDevOpsClient {
                 .toBodilessEntity()
                 .then();
     }
-
+    
     /**
      * Returns work items linked to a pull request, including title, type and state.
      *
      * <p>Step 1: GET /{project}/_apis/git/repositories/{repoId}/pullrequests/{prId}/workitems
-     *         → linked work item IDs.
+     * → linked work item IDs.
      * Step 2: GET /_apis/wit/workItems?ids={ids}&fields=System.Title,System.WorkItemType,System.State
-     *         → details for each ID in a single batch call.
+     * → details for each ID in a single batch call.
      *
      * <p>The repository ID is required in the step-1 path — the shorter path returns 404.
      */
@@ -209,8 +281,10 @@ public class AzureDevOpsClient {
                 .doOnError(e -> log.error("[AzureDevOps] getWorkItems failed for PR {}: {}", pullRequestId, e.getMessage()))
                 .onErrorReturn(List.of());
     }
-
-    /** Batch-fetches work item details by comma-separated IDs. */
+    
+    /**
+     * Batch-fetches work item details by comma-separated IDs.
+     */
     private Mono<List<WorkItemDto>> fetchWorkItemDetails(String ids) {
         return azureClient.get()
                 .uri(uriBuilder -> uriBuilder
@@ -227,71 +301,149 @@ public class AzureDevOpsClient {
                 .doOnError(e -> log.error("[AzureDevOps] fetchWorkItemDetails failed for ids={}: {}", ids, e.getMessage()))
                 .onErrorReturn(List.of());
     }
-
+    
     private WorkItemDto toWorkItemDto(WorkItemDetail detail) {
         WorkItemDetail.Fields f = detail.getFields();
         String title = Objects.toString(f == null ? null : f.getTitle(), UNKNOWN);
         String type = Objects.toString(f == null ? null : f.getWorkItemType(), UNKNOWN);
         String state = Objects.toString(f == null ? null : f.getState(), UNKNOWN);
-        String url   = "https://dev.azure.com/%s/%s/_workitems/edit/%d".formatted(
+        String url = "https://dev.azure.com/%s/%s/_workitems/edit/%d".formatted(
                 props.getOrganization(), props.getProject(), detail.getId());
         return new WorkItemDto(detail.getId(), title, type, state, url);
     }
-
+    
     // ── Work-item response types ────────────────────────────────────────────
-
-    @Getter @Setter @NoArgsConstructor
+    
+    @Getter
+    @Setter
+    @NoArgsConstructor
     @JsonIgnoreProperties(ignoreUnknown = true)
     private static class PullRequestThreadListResponse {
         private List<AzurePullRequestThread> value;
     }
-
+    
     private record CreateCommentRequest(String content, int parentCommentId, int commentType) {
     }
-
+    
     private record CreateThreadRequest(List<CreateCommentRequest> comments, int status) {
     }
-
+    
     private record UpdateThreadRequest(int status) {
     }
-
-    /** Wrapper for the PR → work-item refs endpoint. */
-    @Getter @Setter @NoArgsConstructor
+    
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private record IdentityPickerSearchRequest(
+            String query,
+            List<String> identityTypes,
+            List<String> operationScopes,
+            IdentityPickerOptions options,
+            List<String> properties,
+            String queryTypeHint) {
+    }
+    
+    private record IdentityPickerOptions(
+            @JsonProperty("MinResults") int minResults,
+            @JsonProperty("MaxResults") int maxResults) {
+    }
+    
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private static class IdentityPickerResponse {
+        private List<IdentityPickerResult> results;
+        private List<IdentityPickerIdentity> mruIdentities;
+    }
+    
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private static class IdentityPickerResult {
+        private List<IdentityPickerIdentity> identities;
+    }
+    
+    @Builder
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record IdentityPickerIdentity(
+            String entityId,
+            String entityType,
+            String originDirectory,
+            String originId,
+            String localDirectory,
+            String localId,
+            String displayName,
+            String scopeName,
+            String samAccountName,
+            Boolean active,
+            String subjectDescriptor,
+            String department,
+            String jobTitle,
+            String mail,
+            String mailNickname,
+            String physicalDeliveryOfficeName,
+            String signInAddress,
+            String surname,
+            Boolean guest,
+            String telephoneNumber,
+            String description,
+            Boolean isMru) {
+    }
+    
+    /**
+     * Wrapper for the PR → work-item refs endpoint.
+     */
+    @Getter
+    @Setter
+    @NoArgsConstructor
     @JsonIgnoreProperties(ignoreUnknown = true)
     private static class PrWorkItemRefListResponse {
         private List<PrWorkItemRef> value;
     }
-
-    @Getter @Setter @NoArgsConstructor
+    
+    @Getter
+    @Setter
+    @NoArgsConstructor
     @JsonIgnoreProperties(ignoreUnknown = true)
     private static class PrWorkItemRef {
         private int id;
     }
-
-    /** Wrapper for the work-items batch endpoint. */
-    @Getter @Setter @NoArgsConstructor
+    
+    /**
+     * Wrapper for the work-items batch endpoint.
+     */
+    @Getter
+    @Setter
+    @NoArgsConstructor
     @JsonIgnoreProperties(ignoreUnknown = true)
     private static class WorkItemDetailListResponse {
         private List<WorkItemDetail> value;
     }
-
-    @Getter @Setter @NoArgsConstructor
+    
+    @Getter
+    @Setter
+    @NoArgsConstructor
     @JsonIgnoreProperties(ignoreUnknown = true)
     private static class WorkItemDetail {
         private int id;
         private Fields fields;
-
-        @Getter @Setter @NoArgsConstructor
+        
+        @Getter
+        @Setter
+        @NoArgsConstructor
         @JsonIgnoreProperties(ignoreUnknown = true)
         public static class Fields {
-            @JsonProperty("System.Title")        private String title;
-            @JsonProperty("System.WorkItemType") private String workItemType;
-            @JsonProperty("System.State")        private String state;
+            @JsonProperty("System.Title")
+            private String title;
+            @JsonProperty("System.WorkItemType")
+            private String workItemType;
+            @JsonProperty("System.State")
+            private String state;
         }
     }
-
+    
     // ── Project ─────────────────────────────────────────────────────────────
-
+    
     /**
      * Returns the GUID of the configured Azure DevOps project.
      * Cached in {@link io.github.pritamghosh.azuredashboard.context.CurrentUserContext}.
@@ -307,20 +459,22 @@ public class AzureDevOpsClient {
                 .bodyToMono(ProjectResponse.class)
                 .map(ProjectResponse::getId);
     }
-
-    @Getter @Setter @NoArgsConstructor
+    
+    @Getter
+    @Setter
+    @NoArgsConstructor
     @JsonIgnoreProperties(ignoreUnknown = true)
     private static class ProjectResponse {
         private String id;
     }
-
+    
     // ── Policy Evaluations ──────────────────────────────────────────────────
-
+    
     /**
      * Returns all branch policy evaluation results for a pull request.
      *
      * <p>API: GET /{project}/_apis/policy/evaluations
-     *      ?artifactId=vstfs:///CodeReview/CodeReviewId/{projectId}/{pullRequestId}
+     * ?artifactId=vstfs:///CodeReview/CodeReviewId/{projectId}/{pullRequestId}
      *
      * <p>The artifactId is passed as a URI template variable ({artifactId}) so that
      * Spring's UriBuilder expands it and then encodes the special characters
@@ -332,7 +486,7 @@ public class AzureDevOpsClient {
                 .uri(uriBuilder -> uriBuilder
                         .path("/{project}/_apis/policy/evaluations")
                         .queryParam("artifactId", "{artifactId}")
-                        .queryParam(API_VERSION, props.getPolicyApiVersion())
+                        .queryParam(API_VERSION, props.getPolicyVersion())
                         .build(props.getProject(), artifactId))
                 .retrieve()
                 .bodyToMono(PolicyEvaluationListResponse.class)
@@ -342,21 +496,29 @@ public class AzureDevOpsClient {
                 .doOnError(e -> log.error("[AzureDevOps] getPolicyEvaluations failed for PR {}: {}", pullRequestId, e.getMessage()))
                 .onErrorReturn(List.<PolicyEvaluation>of());
     }
-
-    /** Nested types for the policy/evaluations response. */
-    @Getter @Setter @NoArgsConstructor
+    
+    /**
+     * Nested types for the policy/evaluations response.
+     */
+    @Getter
+    @Setter
+    @NoArgsConstructor
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class PolicyEvaluation {
-        /** Top-level policy type — present in most API versions. */
+        /**
+         * Top-level policy type — present in most API versions.
+         */
         private PolicyType policyType;
-        /** approved | rejected | running | queued | notApplicable | broken */
+        /**
+         * approved | rejected | running | queued | notApplicable | broken
+         */
         private String status;
         /**
          * Full policy configuration object.
          * {@code isBlocking} and the fallback {@code type.displayName} live here.
          */
         private Configuration configuration;
-
+        
         /**
          * Returns true when the policy is configured as blocking (i.e. a non-approved
          * status prevents the PR from being merged).
@@ -365,18 +527,22 @@ public class AzureDevOpsClient {
         public boolean isBlocking() {
             return configuration != null && configuration.isBlocking();
         }
-
-        @Getter @Setter @NoArgsConstructor
+        
+        @Getter
+        @Setter
+        @NoArgsConstructor
         @JsonIgnoreProperties(ignoreUnknown = true)
         public static class PolicyType {
             private String displayName;
         }
-
+        
         /**
          * Subset of the {@code configuration} object returned by the policy/evaluations API.
          * {@code isBlocking} is stored here, not at the evaluation root level.
          */
-        @Getter @Setter @NoArgsConstructor
+        @Getter
+        @Setter
+        @NoArgsConstructor
         @JsonIgnoreProperties(ignoreUnknown = true)
         public static class Configuration {
             /**
@@ -386,36 +552,40 @@ public class AzureDevOpsClient {
              */
             @JsonProperty("isBlocking")
             private boolean blocking;
-            /** Fallback source for the policy display name. */
+            /**
+             * Fallback source for the policy display name.
+             */
             private PolicyType type;
         }
     }
-
-    @Getter @Setter @NoArgsConstructor
+    
+    @Getter
+    @Setter
+    @NoArgsConstructor
     @JsonIgnoreProperties(ignoreUnknown = true)
     private static class PolicyEvaluationListResponse {
         private List<PolicyEvaluation> value;
         private int count;
     }
-
+    
     // ── Private URI builder ─────────────────────────────────────────────────
-
+    
     private URI buildListUri(UriBuilder b, PullRequestSearchCriteria c) {
         b.path("/{project}/_apis/git/pullrequests");
-
-        if (c.getCreatorId()          != null) b.queryParam("searchCriteria.creatorId",          c.getCreatorId());
-        if (c.getReviewerId()         != null) b.queryParam("searchCriteria.reviewerId",         c.getReviewerId());
-        if (c.getRepositoryId()       != null) b.queryParam("searchCriteria.repositoryId",       c.getRepositoryId());
-        if (c.getStatus()             != null) b.queryParam("searchCriteria.status",             c.getStatus());
-        if (c.getTargetRefName()      != null) b.queryParam("searchCriteria.targetRefName",      c.getTargetRefName());
-        if (c.getSourceRefName()      != null) b.queryParam("searchCriteria.sourceRefName",      c.getSourceRefName());
+        
+        if (c.getCreatorId() != null) b.queryParam("searchCriteria.creatorId", c.getCreatorId());
+        if (c.getReviewerId() != null) b.queryParam("searchCriteria.reviewerId", c.getReviewerId());
+        if (c.getRepositoryId() != null) b.queryParam("searchCriteria.repositoryId", c.getRepositoryId());
+        if (c.getStatus() != null) b.queryParam("searchCriteria.status", c.getStatus());
+        if (c.getTargetRefName() != null) b.queryParam("searchCriteria.targetRefName", c.getTargetRefName());
+        if (c.getSourceRefName() != null) b.queryParam("searchCriteria.sourceRefName", c.getSourceRefName());
         if (c.getSourceRepositoryId() != null) b.queryParam("searchCriteria.sourceRepositoryId", c.getSourceRepositoryId());
         if (c.getQueryTimeRangeType() != null) b.queryParam("searchCriteria.queryTimeRangeType", c.getQueryTimeRangeType());
-        if (c.getMinTime()            != null) b.queryParam("searchCriteria.minTime",            c.getMinTime());
-        if (c.getTop()                != null) b.queryParam("$top",                              c.getTop());
-        if (c.getSkip()               != null) b.queryParam("$skip",                             c.getSkip());
-        if (c.getIncludeLinks()       != null) b.queryParam("searchCriteria.includeLinks",       c.getIncludeLinks());
-
+        if (c.getMinTime() != null) b.queryParam("searchCriteria.minTime", c.getMinTime());
+        if (c.getTop() != null) b.queryParam("$top", c.getTop());
+        if (c.getSkip() != null) b.queryParam("$skip", c.getSkip());
+        if (c.getIncludeLinks() != null) b.queryParam("searchCriteria.includeLinks", c.getIncludeLinks());
+        
         b.queryParam(API_VERSION, props.getApiVersion());
         return b.build(props.getProject());
     }

@@ -33,6 +33,6 @@ public class ConnectionData {
         /** The user's display name (e.g. "Jane Smith"). */
         private String providerDisplayName;
         private String uniqueName;
-        private String imageUrl;
+        private String subjectDescriptor;
     }
 }

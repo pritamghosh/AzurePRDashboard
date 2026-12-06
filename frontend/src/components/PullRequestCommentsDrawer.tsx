@@ -134,6 +134,7 @@ const CommentComposer: React.FC<CommentComposerProps> = ({
   );
   const inputRef = React.useRef<HTMLTextAreaElement>(null);
   const query = mentionQuery?.query ?? '';
+  const hasMentionQuery = mentionQuery !== null;
 
   useEffect(() => {
     setMentionIdentities((previous) => {
@@ -150,7 +151,7 @@ const CommentComposer: React.FC<CommentComposerProps> = ({
   }, [value, mentionIdentities]);
 
   useEffect(() => {
-    if (!query) {
+    if (!hasMentionQuery) {
       setSuggestions([]);
       setSearchingIdentities(false);
       return;
@@ -183,12 +184,12 @@ const CommentComposer: React.FC<CommentComposerProps> = ({
       active = false;
       window.clearTimeout(timeoutId);
     };
-  }, [query]);
+  }, [hasMentionQuery, query]);
 
   const updateMentionQuery = (text: string, cursor: number) => {
     const textBeforeCursor = text.slice(0, cursor);
     const match = /@([^\s@<>]*)$/.exec(textBeforeCursor);
-    if (!match || !match[1]) {
+    if (!match) {
       setMentionQuery(null);
       return;
     }
@@ -975,24 +976,35 @@ const PullRequestCommentsDrawer: React.FC<PullRequestCommentsDrawerProps> = ({
         borderColor: 'grey.200',
       }}
     >
-      <Typography variant="subtitle2" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>
-        {comment.author}
-      </Typography>
-      {pullRequest.url ? (
-        <Link
-          href={buildDiscussionUrl(pullRequest.url, threadId)}
-          target="_blank"
-          rel="noopener noreferrer"
-          variant="caption"
-          underline="hover"
+      <Box display="flex" alignItems="flex-start" gap={1}>
+        <Avatar
+          src={comment.authorImageUrl || undefined}
+          alt={comment.author}
+          sx={{ width: 28, height: 28, flexShrink: 0, fontSize: 12 }}
         >
-          Reply #{comment.id}
-        </Link>
-      ) : (
-        <Typography variant="caption" color="text.secondary">Reply #{comment.id}</Typography>
-      )}
-      <MarkdownContent content={comment.content} />
-      {comment.replies.map((reply) => renderReply(reply, threadId, depth + 1))}
+          {comment.author.trim().charAt(0).toUpperCase() || '?'}
+        </Avatar>
+        <Box minWidth={0} flex={1}>
+          <Typography variant="subtitle2" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>
+            {comment.author}
+          </Typography>
+          {pullRequest.url ? (
+            <Link
+              href={buildDiscussionUrl(pullRequest.url, threadId)}
+              target="_blank"
+              rel="noopener noreferrer"
+              variant="caption"
+              underline="hover"
+            >
+              Reply #{comment.id}
+            </Link>
+          ) : (
+            <Typography variant="caption" color="text.secondary">Reply #{comment.id}</Typography>
+          )}
+          <MarkdownContent content={comment.content} />
+          {comment.replies.map((reply) => renderReply(reply, threadId, depth + 1))}
+        </Box>
+      </Box>
     </Paper>
   );
 
@@ -1192,6 +1204,8 @@ const PullRequestCommentsDrawer: React.FC<PullRequestCommentsDrawerProps> = ({
               >
                 <Box display="flex" alignItems="center" gap={1}>
                   <Avatar
+                    src={comment.authorImageUrl || undefined}
+                    alt={comment.author}
                     sx={{
                       width: 34,
                       height: 34,
