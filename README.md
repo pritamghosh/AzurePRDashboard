@@ -373,6 +373,8 @@ mvn clean package
 
 That's it. The JAR is self-contained and ready to run.
 
+On pushes, CI deploys the Maven artifact after the build, CodeQL analysis, and dependency check all succeed. Pull requests run validation but do not publish artifacts.
+
 The CI SonarQube scan excludes all source files from coverage metrics; other static analysis remains enabled.
 
 ---

@@ -52,13 +52,7 @@ jobs:
 
       - name: Build Backend
         run: mvn clean package sonar:sonar
-      # Uncomment if your React app is not built by Maven
-      #- name: Build Frontend
-      #  run: |
-      #    cd frontend
-      #    npm ci
 
-      #    npm run build
 
       - name: Upload JAR Artifacts
         if: success()
@@ -67,13 +61,7 @@ jobs:
           name: jar-artifacts
           path: target/*.jar
           retention-days: 30
-#      - name: SonarQube Scan
-#        uses: SonarSource/sonarqube-scan-action@v8 # v8.5.1
-#        with:
-#          args: >
-#            -Dsonar.organization=pritamghosh
-#            -Dsonar.projectKey=pritamghosh_AzurePRDashboard
-#            -Dsonar.coverage.exclusions=**/*
+
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
@@ -119,3 +107,31 @@ jobs:
             target/dependency-check-report.xml
             target/dependency-check-report.json
             target/dependency-check-report.sarif
+
+  maven-deploy:
+    name: Maven Deploy
+    needs:
+      - build-and-analyze
+      - dependency-check
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+          server-id: central
+          server-username: CENTRAL_USERNAME
+          server-password: CENTRAL_PASSWORD
+
+      - name: Deploy to Maven repository
+        run: mvn -B deploy -DskipTests
+        env:
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
