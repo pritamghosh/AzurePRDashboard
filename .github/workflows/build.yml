@@ -14,7 +14,12 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    
+
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [ java ]
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
