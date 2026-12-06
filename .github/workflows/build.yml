@@ -59,7 +59,7 @@ jobs:
 
       - name: Upload JAR Artifacts
         if: success()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: jar-artifacts
           path: target/*.jar
@@ -68,7 +68,7 @@ jobs:
       - uses: SonarSource/sonarqube-auth-action@57f93c73fe9a63077e3c52c9c222286ec0466070
         id: auth
       - name: SonarQube Scan
-        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        uses: SonarSource/sonarqube-scan-action@v8 # v8.5.1
         with:
           args: >
             -Dsonar.organization=pritamghosh
@@ -111,7 +111,7 @@ jobs:
           sarif_file: target/dependency-check-report.sarif
 
       - name: Upload Dependency Check Reports
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: dependency-check-reports
           path: |
