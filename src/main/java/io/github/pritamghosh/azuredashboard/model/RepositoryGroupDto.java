@@ -8,7 +8,8 @@ import java.util.List;
 @Getter
 public class RepositoryGroupDto {
 
-    private String groupName;private int myCount;
+    private String groupName;
+    private int myCount;
     private int reviewCount;
     private int totalCount;
     private List<RepositoryCountDto> repositories;

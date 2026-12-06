@@ -41,11 +41,12 @@ import {
   updatePullRequestThreadStatus,
 } from '../api/pullRequestApi';
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
+import type { Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { IdentityInfo, PullRequest, PullRequestComment, PullRequestComments } from '../types/PullRequest';
 
 type StatusFilter = 'all' | 'active' | 'resolved';
-const STATUS_FILTERS: StatusFilter[] = ['all', 'active', 'resolved'];
+const STATUS_FILTERS = new Set<StatusFilter>(['all', 'active', 'resolved']);
 
 interface PullRequestCommentsDrawerProps {
   open: boolean;
@@ -77,6 +78,7 @@ interface MentionQuery {
 }
 
 const identityMentionPattern = /@<([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})>/gi;
+const identityMentionHrefPattern = /^identity-mention-(self|other):/i;
 const identityLookupCache = new Map<string, Promise<IdentityInfo | null>>();
 const knownMentionIdentities = new Map<string, IdentityInfo>();
 
@@ -89,9 +91,11 @@ const getIdentityInitials = (displayName: string): string => {
   }
   if (words.length === 1) {
     const letters = Array.from(words[0]);
-    return `${letters[0]}${letters.length > 1 ? letters[letters.length - 1] : ''}`.toUpperCase();
+    const firstLetter = letters.at(0) ?? '';
+    const lastLetter = letters.length > 1 ? letters.at(-1) ?? '' : '';
+    return `${firstLetter}${lastLetter}`.toUpperCase();
   }
-  return `${words[0][0]}${words[words.length - 1][0]}`.toUpperCase();
+  return `${words.at(0)?.at(0) ?? ''}${words.at(-1)?.at(0) ?? ''}`.toUpperCase();
 };
 
 const getKnownMentionIdentities = (value: string): Map<string, IdentityInfo> => {
@@ -118,6 +122,319 @@ const serializeMentions = (value: string, identities: Map<string, IdentityInfo>)
       (text, identity) => text.split(`@${identity.displayName}`).join(`@<${identity.id}>`),
       value,
     );
+
+type MarkdownDelimiter = '**' | '_' | '`';
+type ListType = 'bullet' | 'numbered' | 'task';
+
+interface MarkdownToggleResult {
+  value: string;
+  selectionStart: number;
+  selectionEnd: number;
+}
+
+interface MarkdownTargetRange {
+  hasSelection: boolean;
+  start: number;
+  end: number;
+  codeBlock: boolean;
+}
+
+const isMarkdownWordCharacter = (character: string): boolean =>
+  /^[\p{L}\p{N}_]$/u.test(character);
+
+const getTrailingWordLength = (value: string): number => {
+  let length = 0;
+  for (const character of value) {
+    length = isMarkdownWordCharacter(character) ? length + character.length : 0;
+  }
+  return length;
+};
+
+const getLeadingWordLength = (value: string): number => {
+  let length = 0;
+  for (const character of value) {
+    if (!isMarkdownWordCharacter(character)) {
+      break;
+    }
+    length += character.length;
+  }
+  return length;
+};
+
+const getMarkdownTargetRange = (
+  value: string,
+  selectionStart: number,
+  selectionEnd: number,
+  delimiter: MarkdownDelimiter,
+): MarkdownTargetRange => {
+  const hasSelection = selectionEnd > selectionStart;
+  const rawSelection = value.slice(selectionStart, selectionEnd);
+  const selectionIsInCodeBlock = delimiter === '`'
+    && value.slice(selectionStart - 4, selectionStart) === '```\n'
+    && value.slice(selectionEnd, selectionEnd + 4) === '\n```';
+  const codeBlock = delimiter === '`'
+    && (rawSelection.includes('\n') || selectionIsInCodeBlock);
+  let start = selectionStart;
+  let end = selectionEnd;
+
+  if (hasSelection && codeBlock && !selectionIsInCodeBlock) {
+    start = value.lastIndexOf('\n', selectionStart - 1) + 1;
+    const lastSelectedCharacter = selectionEnd - 1;
+    const endSearchStart = value[lastSelectedCharacter] === '\n'
+      ? lastSelectedCharacter
+      : selectionEnd;
+    const lineEnd = value.indexOf('\n', endSearchStart);
+    end = lineEnd === -1 ? value.length : lineEnd;
+  } else if (!hasSelection) {
+    const beforeCursor = value.slice(0, selectionStart);
+    const afterCursor = value.slice(selectionStart);
+    start -= getTrailingWordLength(beforeCursor);
+    end += getLeadingWordLength(afterCursor);
+  }
+
+  return { hasSelection, start, end, codeBlock };
+};
+
+const toggleMarkdownText = (
+  value: string,
+  selectionStart: number,
+  selectionEnd: number,
+  delimiter: MarkdownDelimiter,
+): MarkdownToggleResult => {
+  const target = getMarkdownTargetRange(value, selectionStart, selectionEnd, delimiter);
+  const selectedText = value.slice(target.start, target.end);
+  const opening = target.codeBlock ? '```\n' : delimiter;
+  const closing = target.codeBlock ? '\n```' : delimiter;
+  const wrappedInside = selectedText.length >= opening.length + closing.length
+    && selectedText.startsWith(opening)
+    && selectedText.endsWith(closing);
+  const wrappedOutside = target.start >= opening.length
+    && value.slice(target.start - opening.length, target.start) === opening
+    && value.slice(target.end, target.end + closing.length) === closing;
+
+  if (wrappedInside) {
+    const unwrappedText = selectedText.slice(opening.length, -closing.length);
+    return {
+      value: `${value.slice(0, target.start)}${unwrappedText}${value.slice(target.end)}`,
+      selectionStart: target.start,
+      selectionEnd: target.start + unwrappedText.length,
+    };
+  }
+  if (wrappedOutside) {
+    const nextSelectionStart = target.hasSelection
+      ? target.start - opening.length
+      : Math.max(0, selectionStart - opening.length);
+    const nextSelectionEnd = target.hasSelection
+      ? nextSelectionStart + selectedText.length
+      : nextSelectionStart;
+    return {
+      value: `${value.slice(0, target.start - opening.length)}${selectedText}${value.slice(target.end + closing.length)}`,
+      selectionStart: nextSelectionStart,
+      selectionEnd: nextSelectionEnd,
+    };
+  }
+  if (target.start < target.end) {
+    const nextSelectionStart = target.start + opening.length;
+    const nextSelectionEnd = target.hasSelection
+      ? nextSelectionStart + selectedText.length
+      : nextSelectionStart;
+    return {
+      value: `${value.slice(0, target.start)}${opening}${selectedText}${closing}${value.slice(target.end)}`,
+      selectionStart: nextSelectionStart,
+      selectionEnd: nextSelectionEnd,
+    };
+  }
+
+  const nextSelectionStart = selectionStart + delimiter.length;
+  return {
+    value: `${value.slice(0, selectionStart)}${delimiter}${delimiter}${value.slice(selectionEnd)}`,
+    selectionStart: nextSelectionStart,
+    selectionEnd: nextSelectionStart,
+  };
+};
+
+const getListMarkerPattern = (listType: ListType): RegExp => {
+  switch (listType) {
+    case 'numbered':
+      return /^([ \t]*)(\d+\. )/;
+    case 'task':
+      return /^([ \t]*)(- \[ \] )/;
+    default:
+      return /^([ \t]*)(- )/;
+  }
+};
+
+const getLineIndentation = (line: string): string => /^[ \t]*/.exec(line)?.[0] ?? '';
+
+interface UpdatedListLine {
+  line: string;
+  markerMatch: RegExpExecArray | null;
+}
+
+const updateListLine = (
+  line: string,
+  markerPattern: RegExp,
+  listType: ListType,
+  listNumber: number,
+  applicable: boolean,
+  allMarked: boolean,
+): UpdatedListLine => {
+  const markerMatch = markerPattern.exec(line);
+  if (!applicable) {
+    return { line, markerMatch };
+  }
+  if (allMarked) {
+    const indentation = markerMatch?.[1] ?? '';
+    const markerLength = markerMatch?.[0].length ?? indentation.length;
+    return { line: line.slice(0, indentation.length) + line.slice(markerLength), markerMatch };
+  }
+  if (listType === 'numbered') {
+    const indentation = markerMatch?.[1] ?? getLineIndentation(line);
+    const content = markerMatch ? line.slice(markerMatch[0].length) : line.slice(indentation.length);
+    return { line: `${indentation}${listNumber}. ${content}`, markerMatch };
+  }
+  if (markerMatch) {
+    return { line, markerMatch };
+  }
+  const indentation = getLineIndentation(line);
+  const marker = listType === 'task' ? '- [ ] ' : '- ';
+  return { line: `${indentation}${marker}${line.slice(indentation.length)}`, markerMatch };
+};
+
+const getNewListMarkerLength = (listType: ListType, listNumber: number, allMarked: boolean): number => {
+  if (allMarked) {
+    return 0;
+  }
+  switch (listType) {
+    case 'numbered':
+      return `${listNumber}. `.length;
+    case 'task':
+      return '- [ ] '.length;
+    default:
+      return '- '.length;
+  }
+};
+
+const getCursorLineDelta = (
+  cursorOffset: number,
+  markerStart: number,
+  oldMarkerLength: number,
+  newMarkerLength: number,
+): number => {
+  const markerEnd = markerStart + oldMarkerLength;
+  if (cursorOffset >= markerEnd) {
+    return newMarkerLength - oldMarkerLength;
+  }
+  if (cursorOffset > markerStart) {
+    return markerStart - cursorOffset;
+  }
+  return 0;
+};
+
+const toggleListText = (
+  value: string,
+  selectionStart: number,
+  selectionEnd: number,
+  listType: ListType,
+): MarkdownToggleResult => {
+  const hasSelection = selectionEnd > selectionStart;
+  const blockStart = value.lastIndexOf('\n', selectionStart - 1) + 1;
+  const lastSelectedCharacter = hasSelection ? selectionEnd - 1 : selectionStart;
+  const endProbe = hasSelection && value[lastSelectedCharacter] === '\n'
+    ? lastSelectedCharacter
+    : selectionEnd;
+  const nextNewline = value.indexOf('\n', endProbe);
+  const blockEnd = nextNewline === -1 ? value.length : nextNewline;
+  const lines = value.slice(blockStart, blockEnd).split('\n');
+  const markerPattern = getListMarkerPattern(listType);
+  const applicableLines = lines.filter((line) => line.trim() || lines.length === 1);
+  const allMarked = applicableLines.length > 0
+    && applicableLines.every((line) => markerPattern.test(line));
+  let cursorLineIndex = 0;
+  let cursorLineOffset = 0;
+
+  if (!hasSelection) {
+    const beforeCursor = value.slice(blockStart, selectionStart);
+    const previousNewline = beforeCursor.lastIndexOf('\n');
+    cursorLineIndex = beforeCursor.split('\n').length - 1;
+    cursorLineOffset = beforeCursor.length - previousNewline - 1;
+  }
+
+  let precedingLineDelta = 0;
+  let cursorLineDelta = 0;
+  let newBlockLength = 0;
+  let numberedLineCount = 0;
+  const updatedLines: string[] = [];
+
+  lines.forEach((line, index) => {
+    const applicable = Boolean(line.trim()) || lines.length === 1;
+    if (applicable) {
+      numberedLineCount += 1;
+    }
+    const listNumber = applicable ? numberedLineCount : 0;
+    const updated = updateListLine(line, markerPattern, listType, listNumber, applicable, allMarked);
+    updatedLines.push(updated.line);
+
+    const lineDelta = updated.line.length - line.length;
+    if (index < cursorLineIndex) {
+      precedingLineDelta += lineDelta;
+    } else if (index === cursorLineIndex) {
+      const oldMarkerLength = updated.markerMatch?.[2].length ?? 0;
+      const newMarkerLength = getNewListMarkerLength(listType, listNumber, allMarked);
+      const markerStart = updated.markerMatch?.[1].length ?? getLineIndentation(line).length;
+      cursorLineDelta = getCursorLineDelta(
+        cursorLineOffset, markerStart, oldMarkerLength, newMarkerLength,
+      );
+    }
+
+    newBlockLength += updated.line.length + (index < lines.length - 1 ? 1 : 0);
+  });
+
+  const nextSelectionStart = hasSelection
+    ? blockStart
+    : selectionStart + precedingLineDelta + cursorLineDelta;
+  const nextSelectionEnd = hasSelection ? blockStart + newBlockLength : nextSelectionStart;
+  return {
+    value: `${value.slice(0, blockStart)}${updatedLines.join('\n')}${value.slice(blockEnd)}`,
+    selectionStart: nextSelectionStart,
+    selectionEnd: nextSelectionEnd,
+  };
+};
+
+const transformMarkdownUrl = (url: string): string => {
+  if (url.startsWith('identity-mention-')) {
+    return url;
+  }
+  return defaultUrlTransform(url);
+};
+
+const MarkdownLink: Components['a'] = ({ href, title, children }) => {
+  const mentionType = identityMentionHrefPattern.exec(href ?? '')?.[1];
+  if (mentionType) {
+    const color = mentionType.toLowerCase() === 'self' ? 'error.main' : 'primary.main';
+    return (
+      <Box
+        component="span"
+        sx={{ color, fontWeight: 700 }}
+      >
+        {children}
+      </Box>
+    );
+  }
+  return <a href={href} title={title}>{children}</a>;
+};
+
+const markdownComponents: Components = { a: MarkdownLink };
+
+const getThreadStatusIcon = (updating: boolean, resolved: boolean): React.ReactNode => {
+  if (updating) {
+    return <CircularProgress size={14} color="inherit" />;
+  }
+  if (resolved) {
+    return <ReplayIcon />;
+  }
+  return <CheckCircleOutlineIcon />;
+};
 
 const CommentComposer: React.FC<CommentComposerProps> = ({
   label, submitLabel, value, onChange, onCancel, onSubmit, statusAction, submitting, error,
@@ -229,7 +546,7 @@ const CommentComposer: React.FC<CommentComposerProps> = ({
     });
   };
 
-  const toggleMarkdown = (delimiter: '**' | '_' | '`') => {
+  const toggleMarkdown = (delimiter: MarkdownDelimiter) => {
     const input = inputRef.current;
     if (!input) {
       return;
@@ -237,87 +554,18 @@ const CommentComposer: React.FC<CommentComposerProps> = ({
 
     const selectionStart = input.selectionStart ?? 0;
     const selectionEnd = input.selectionEnd ?? selectionStart;
-    const hasSelection = selectionEnd > selectionStart;
-    const rawSelection = editorValue.slice(selectionStart, selectionEnd);
-    const selectionIsInCodeBlock = delimiter === '`'
-      && editorValue.slice(selectionStart - 4, selectionStart) === '```\n'
-      && editorValue.slice(selectionEnd, selectionEnd + 4) === '\n```';
-    const codeBlock = delimiter === '`'
-      && (rawSelection.includes('\n') || selectionIsInCodeBlock);
-    let targetStart = selectionStart;
-    let targetEnd = selectionEnd;
-
-    if (hasSelection && codeBlock && !selectionIsInCodeBlock) {
-      targetStart = editorValue.lastIndexOf('\n', selectionStart - 1) + 1;
-      const lastSelectedCharacter = selectionEnd - 1;
-      const endSearchStart = editorValue[lastSelectedCharacter] === '\n'
-        ? lastSelectedCharacter
-        : selectionEnd;
-      const lineEnd = editorValue.indexOf('\n', endSearchStart);
-      targetEnd = lineEnd === -1 ? editorValue.length : lineEnd;
-    } else if (!hasSelection) {
-      const beforeCursor = editorValue.slice(0, selectionStart);
-      const afterCursor = editorValue.slice(selectionStart);
-      const leftWord = beforeCursor.match(/[\p{L}\p{N}_]+$/u)?.[0] ?? '';
-      const rightWord = afterCursor.match(/^[\p{L}\p{N}_]+/u)?.[0] ?? '';
-      targetStart -= leftWord.length;
-      targetEnd += rightWord.length;
-    }
-
-    const selectedText = editorValue.slice(targetStart, targetEnd);
-    const opening = codeBlock ? '```\n' : delimiter;
-    const closing = codeBlock ? '\n```' : delimiter;
-    const wrappedInside = selectedText.length >= opening.length + closing.length
-      && selectedText.startsWith(opening)
-      && selectedText.endsWith(closing);
-    const wrappedOutside = targetStart >= opening.length
-      && editorValue.slice(targetStart - opening.length, targetStart) === opening
-      && editorValue.slice(targetEnd, targetEnd + closing.length) === closing;
-
-    let nextEditorValue: string;
-    let nextSelectionStart: number;
-    let nextSelectionEnd: number;
-
-    if (wrappedInside) {
-      const unwrappedText = selectedText.slice(opening.length, -closing.length);
-      nextEditorValue = `${editorValue.slice(0, targetStart)}${unwrappedText}${editorValue.slice(targetEnd)}`;
-      nextSelectionStart = targetStart;
-      nextSelectionEnd = targetStart + unwrappedText.length;
-    } else if (wrappedOutside) {
-      nextEditorValue = `${editorValue.slice(0, targetStart - opening.length)}${selectedText}${editorValue.slice(targetEnd + closing.length)}`;
-      if (hasSelection) {
-        nextSelectionStart = targetStart - opening.length;
-        nextSelectionEnd = nextSelectionStart + selectedText.length;
-      } else {
-        nextSelectionStart = Math.max(0, selectionStart - opening.length);
-        nextSelectionEnd = nextSelectionStart;
-      }
-    } else if (targetStart < targetEnd) {
-      nextEditorValue = `${editorValue.slice(0, targetStart)}${opening}${selectedText}${closing}${editorValue.slice(targetEnd)}`;
-      if (hasSelection) {
-        nextSelectionStart = targetStart + opening.length;
-        nextSelectionEnd = nextSelectionStart + selectedText.length;
-      } else {
-        nextSelectionStart = selectionStart + opening.length;
-        nextSelectionEnd = nextSelectionStart;
-      }
-    } else {
-      nextEditorValue = `${editorValue.slice(0, selectionStart)}${delimiter}${delimiter}${editorValue.slice(selectionEnd)}`;
-      nextSelectionStart = selectionStart + delimiter.length;
-      nextSelectionEnd = nextSelectionStart;
-    }
-
-    setEditorValue(nextEditorValue);
-    onChange(serializeMentions(nextEditorValue, mentionIdentities));
+    const result = toggleMarkdownText(editorValue, selectionStart, selectionEnd, delimiter);
+    setEditorValue(result.value);
+    onChange(serializeMentions(result.value, mentionIdentities));
     setMentionQuery(null);
     setSuggestions([]);
     requestAnimationFrame(() => {
       inputRef.current?.focus();
-      inputRef.current?.setSelectionRange(nextSelectionStart, nextSelectionEnd);
+      inputRef.current?.setSelectionRange(result.selectionStart, result.selectionEnd);
     });
   };
 
-  const toggleList = (listType: 'bullet' | 'numbered' | 'task') => {
+  const toggleList = (listType: ListType) => {
     const input = inputRef.current;
     if (!input) {
       return;
@@ -325,95 +573,14 @@ const CommentComposer: React.FC<CommentComposerProps> = ({
 
     const selectionStart = input.selectionStart ?? 0;
     const selectionEnd = input.selectionEnd ?? selectionStart;
-    const hasSelection = selectionEnd > selectionStart;
-    const blockStart = editorValue.lastIndexOf('\n', selectionStart - 1) + 1;
-    const lastSelectedCharacter = hasSelection ? selectionEnd - 1 : selectionStart;
-    const endProbe = hasSelection && editorValue[lastSelectedCharacter] === '\n'
-      ? lastSelectedCharacter
-      : selectionEnd;
-    const nextNewline = editorValue.indexOf('\n', endProbe);
-    const blockEnd = nextNewline === -1 ? editorValue.length : nextNewline;
-    const originalBlock = editorValue.slice(blockStart, blockEnd);
-    const lines = originalBlock.split('\n');
-    const markerPattern = listType === 'numbered'
-      ? /^([ \t]*)(\d+\. )/
-      : listType === 'task'
-        ? /^([ \t]*)(- \[ \] )/
-        : /^([ \t]*)(- )/;
-    const applicableLines = lines.filter((line) => line.trim() || lines.length === 1);
-    const allMarked = applicableLines.length > 0
-      && applicableLines.every((line) => markerPattern.test(line));
-
-    let cursorLineIndex = 0;
-    let cursorLineOffset = 0;
-    if (!hasSelection) {
-      const beforeCursor = editorValue.slice(blockStart, selectionStart);
-      const previousNewline = beforeCursor.lastIndexOf('\n');
-      cursorLineIndex = (beforeCursor.match(/\n/g) ?? []).length;
-      cursorLineOffset = beforeCursor.length - previousNewline - 1;
-    }
-
-    let precedingLineDelta = 0;
-    let cursorLineDelta = 0;
-    let newBlockLength = 0;
-    let numberedLineCount = 0;
-    const updatedLines = lines.map((line, index) => {
-      const markerMatch = markerPattern.exec(line);
-      const applicable = Boolean(line.trim()) || lines.length === 1;
-      const listNumber = applicable ? ++numberedLineCount : 0;
-      let updatedLine = line;
-
-      if (applicable) {
-        if (allMarked) {
-          const indentation = markerMatch?.[1] ?? '';
-          const markerLength = markerMatch?.[0].length ?? indentation.length;
-          updatedLine = line.slice(0, indentation.length) + line.slice(markerLength);
-        } else if (listType === 'numbered') {
-          const indentation = markerMatch?.[1] ?? line.match(/^[ \t]*/)?.[0] ?? '';
-          const content = markerMatch ? line.slice(markerMatch[0].length) : line.slice(indentation.length);
-          updatedLine = `${indentation}${listNumber}. ${content}`;
-        } else if (!markerMatch) {
-          const indentation = line.match(/^[ \t]*/)?.[0] ?? '';
-          const marker = listType === 'task' ? '- [ ] ' : '- ';
-          updatedLine = `${indentation}${marker}${line.slice(indentation.length)}`;
-        }
-      }
-
-      const lineDelta = updatedLine.length - line.length;
-      if (index < cursorLineIndex) {
-        precedingLineDelta += lineDelta;
-      } else if (index === cursorLineIndex) {
-        const oldMarkerLength = markerMatch?.[2].length ?? 0;
-        const newMarkerLength = allMarked
-          ? 0
-          : listType === 'numbered'
-            ? `${listNumber}. `.length
-            : listType === 'task'
-              ? '- [ ] '.length
-              : '- '.length;
-        const markerStart = markerMatch?.[1].length ?? line.match(/^[ \t]*/)?.[0].length ?? 0;
-        const markerEnd = markerStart + oldMarkerLength;
-        cursorLineDelta = cursorLineOffset >= markerEnd
-          ? newMarkerLength - oldMarkerLength
-          : cursorLineOffset > markerStart
-            ? markerStart - cursorLineOffset
-            : 0;
-      }
-
-      newBlockLength += updatedLine.length + (index < lines.length - 1 ? 1 : 0);
-      return updatedLine;
-    });
-    const nextEditorValue = `${editorValue.slice(0, blockStart)}${updatedLines.join('\n')}${editorValue.slice(blockEnd)}`;
-    const nextSelectionStart = hasSelection ? blockStart : selectionStart + precedingLineDelta + cursorLineDelta;
-    const nextSelectionEnd = hasSelection ? blockStart + newBlockLength : nextSelectionStart;
-
-    setEditorValue(nextEditorValue);
-    onChange(serializeMentions(nextEditorValue, mentionIdentities));
+    const result = toggleListText(editorValue, selectionStart, selectionEnd, listType);
+    setEditorValue(result.value);
+    onChange(serializeMentions(result.value, mentionIdentities));
     setMentionQuery(null);
     setSuggestions([]);
     requestAnimationFrame(() => {
       inputRef.current?.focus();
-      inputRef.current?.setSelectionRange(nextSelectionStart, nextSelectionEnd);
+      inputRef.current?.setSelectionRange(result.selectionStart, result.selectionEnd);
     });
   };
 
@@ -623,7 +790,7 @@ const CommentComposer: React.FC<CommentComposerProps> = ({
 };
 
 const isStatusFilter = (value: string): value is StatusFilter =>
-  STATUS_FILTERS.some((filter) => filter === value);
+  STATUS_FILTERS.has(value as StatusFilter);
 
 const normalizeStatus = (status: string | null): string | null => {
   const normalized = status?.toLowerCase() ?? null;
@@ -689,14 +856,12 @@ const MetadataLink: React.FC<{ label: string; value: string; href: string | null
 let currentUserIdRequest: Promise<string> | null = null;
 
 const fetchCurrentUserId = (): Promise<string> => {
-  if (!currentUserIdRequest) {
-    currentUserIdRequest = fetchCurrentUser()
-      .then((user) => user.id)
-      .catch((error: unknown) => {
-        currentUserIdRequest = null;
-        throw error;
-      });
-  }
+  currentUserIdRequest ??= fetchCurrentUser()
+    .then((user) => user.id)
+    .catch((error: unknown) => {
+      currentUserIdRequest = null;
+      throw error;
+    });
   return currentUserIdRequest;
 };
 
@@ -832,26 +997,8 @@ const MarkdownContent: React.FC<{ content: string | null }> = ({ content }) => {
     >
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
-        urlTransform={(url) => url.startsWith('identity-mention-') ? url : defaultUrlTransform(url)}
-        components={{
-          a: ({ href, title, children }) => {
-            const mentionType = href?.match(/^identity-mention-(self|other):/i)?.[1];
-            if (mentionType) {
-              return (
-                <Box
-                  component="span"
-                  sx={{
-                    color: mentionType.toLowerCase() === 'self' ? 'error.main' : 'primary.main',
-                    fontWeight: 700,
-                  }}
-                >
-                  {children}
-                </Box>
-              );
-            }
-            return <a href={href} title={title}>{children}</a>;
-          },
-        }}
+        urlTransform={transformMarkdownUrl}
+        components={markdownComponents}
       >
         {resolvedContent}
       </ReactMarkdown>
@@ -1285,11 +1432,10 @@ const PullRequestCommentsDrawer: React.FC<PullRequestCommentsDrawerProps> = ({
                       statusAction={(
                         <Button
                           size="small"
-                          startIcon={updatingThreadStatusIds.has(threadId)
-                            ? <CircularProgress size={14} color="inherit" />
-                            : resolved
-                              ? <ReplayIcon />
-                              : <CheckCircleOutlineIcon />}
+                          startIcon={getThreadStatusIcon(
+                            updatingThreadStatusIds.has(threadId),
+                            resolved,
+                          )}
                           disabled={updatingThreadStatusIds.has(threadId)}
                           onClick={() => {
                             void updateThreadStatus(threadId, resolved ? 'ACTIVE' : 'RESOLVED');

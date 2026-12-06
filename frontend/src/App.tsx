@@ -360,6 +360,13 @@ const App: React.FC = () => {
   }, []);
 
   // ── Render ─────────────────────────────────────────────────────────────
+  let activeTabIndicatorColor = 'primary.main';
+  if (activeTab === 1) {
+    activeTabIndicatorColor = 'warning.main';
+  } else if (activeTab === 2) {
+    activeTabIndicatorColor = 'success.main';
+  }
+
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', minHeight: '100vh', bgcolor: '#f5f6fa' }}>
       {/* Top AppBar */}
@@ -450,9 +457,7 @@ const App: React.FC = () => {
               borderColor: 'divider',
               px: 2,
               '& .MuiTabs-indicator': {
-                backgroundColor: activeTab === 1
-                  ? 'warning.main'
-                  : activeTab === 2 ? 'success.main' : 'primary.main',
+                backgroundColor: activeTabIndicatorColor,
               },
             }}
           >

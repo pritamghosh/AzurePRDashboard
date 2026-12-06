@@ -402,10 +402,20 @@ public class PullRequestService {
         String group = resolveGroup(repo);
         PullRequestDto.MergeInfo mergeInfo = buildMergeInfo(pr, userId);
         
-        return PullRequestDto.of(
-                pr.getPullRequestId(), pr.getTitle(), repo, pr.getStatus(),
-                pr.getCreationDate(), author, url, reviewerType, group, mergeInfo, pr.getClosedDate(),
-                normalizeTargetBranch(pr.getTargetRefName()));
+        return PullRequestDto.builder()
+                .id(pr.getPullRequestId())
+                .title(pr.getTitle())
+                .repositoryName(repo)
+                .targetBranch(normalizeTargetBranch(pr.getTargetRefName()))
+                .status(pr.getStatus())
+                .createdDate(pr.getCreationDate())
+                .completedDate(pr.getClosedDate())
+                .author(author)
+                .url(url)
+                .reviewerType(reviewerType)
+                .group(group)
+                .mergeInfo(mergeInfo)
+                .build();
     }
     
     private String normalizeTargetBranch(String targetRefName) {

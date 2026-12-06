@@ -3,8 +3,6 @@ package io.github.pritamghosh.azuredashboard.client;
 import java.net.URI;
 import java.util.List;
 import java.util.Objects;
-import java.util.regex.Pattern;
-import java.util.stream.Stream;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -26,6 +24,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.BooleanUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Strings;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
@@ -48,9 +47,6 @@ public class AzureDevOpsClient {
     
     public static final String API_VERSION = "api-version";
     public static final String UNKNOWN = "Unknown";
-    private static final int IDENTITY_SEARCH_LIMIT = 20;
-    private static final Pattern UUID_PATTERN =
-            Pattern.compile("(?i)[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}");
     public static final String PROPERTIES = "properties";
     @Qualifier("azureDevOpsWebClient")
     private final WebClient azureClient;
@@ -127,8 +123,8 @@ public class AzureDevOpsClient {
                         .flatMap(result -> CollectionUtils.emptyIfNull(result.getIdentities()).stream())
                         .map(this::toIdentityDto)
                         .filter(identity -> identityIdQuery || identity.active()
-                                || StringUtils.startsWithIgnoreCase(identity.displayName(), query)
-                                || StringUtils.startsWithIgnoreCase(identity.email(), query))
+                                || Strings.CI.startsWith(identity.displayName(), query)
+                                || Strings.CI.startsWith(identity.email(), query))
                         .toList());
     }
     
@@ -155,7 +151,7 @@ public class AzureDevOpsClient {
                 .retrieve()
                 .bodyToMono(AzurePullRequestResponse.class)
                 .map(r -> CollectionUtils.isEmpty(r.getValue())
-                        ? List.<AzurePullRequest>of()
+                        ? List.of()
                         : r.getValue());
     }
     
@@ -190,7 +186,7 @@ public class AzureDevOpsClient {
                 .retrieve()
                 .bodyToMono(PullRequestThreadListResponse.class)
                 .map(response -> CollectionUtils.isEmpty(response.getValue())
-                        ? List.<AzurePullRequestThread>of()
+                        ? List.of()
                         : response.getValue());
     }
     
@@ -494,7 +490,7 @@ public class AzureDevOpsClient {
                         ? List.<PolicyEvaluation>of()
                         : r.getValue())
                 .doOnError(e -> log.error("[AzureDevOps] getPolicyEvaluations failed for PR {}: {}", pullRequestId, e.getMessage()))
-                .onErrorReturn(List.<PolicyEvaluation>of());
+                .onErrorReturn(List.of());
     }
     
     /**

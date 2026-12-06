@@ -28,6 +28,8 @@ import FolderIcon from '@mui/icons-material/Folder';
 import FolderOpenIcon from '@mui/icons-material/FolderOpen';
 import AssignmentIcon from '@mui/icons-material/Assignment';
 import RateReviewIcon from '@mui/icons-material/RateReview';
+import StarIcon from '@mui/icons-material/Star';
+import StarOutlineIcon from '@mui/icons-material/StarOutline';
 import type { PullRequest, RepositoryGroup, RepositoryGroupSummary } from '../types/PullRequest';
 import { fetchPullRequestById } from '../api/pullRequestApi';
 import PRInfoCell from './PRInfoCell';
@@ -43,6 +45,17 @@ interface PRDialog {
   type: PRViewType;
   prs: PullRequest[];
 }
+
+const getPRDialogIcon = (type: PRViewType): React.ReactNode => {
+  switch (type) {
+    case 'mine':
+      return <AssignmentIcon color="primary" />;
+    case 'review':
+      return <RateReviewIcon color="warning" />;
+    default:
+      return <Chip size="small" label="All" sx={{ bgcolor: PURPLE, color: '#fff', fontWeight: 700 }} />;
+  }
+};
 
 interface RepositoryGroupWidgetProps {
   summary: RepositoryGroupSummary | null;
@@ -283,16 +296,12 @@ const RepositoryGroupWidget: React.FC<RepositoryGroupWidgetProps> = ({
         open={prDialog !== null}
         onClose={() => setPRDialog(null)}
         maxWidth={false}
-        PaperProps={{ sx: { width: '92vw', maxWidth: 1400, maxHeight: '85vh' } }}
+        slotProps={{ paper: { sx: { width: '92vw', maxWidth: 1400, maxHeight: '85vh' } } }}
       >
         {prDialog && (
           <>
             <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1.5, pr: 7, borderBottom: '1px solid', borderColor: 'divider' }}>
-              {prDialog.type === 'mine'
-                ? <AssignmentIcon color="primary" />
-                : prDialog.type === 'review'
-                ? <RateReviewIcon color="warning" />
-                : <Chip size="small" label="All" sx={{ bgcolor: PURPLE, color: '#fff', fontWeight: 700 }} />}
+              {getPRDialogIcon(prDialog.type)}
               <Box>
                 <Typography variant="h6" fontWeight={700} lineHeight={1.2}>{prDialog.title}</Typography>
                 <Typography variant="caption" color="text.secondary">{prDialog.subtitle} · {prDialog.prs.length} pull request{prDialog.prs.length !== 1 ? 's' : ''}</Typography>
@@ -327,16 +336,16 @@ const PRTable: React.FC<{
   onRefreshPR?: (id: number) => void;
   refreshingPRIds?: Set<number>;
 }> = ({ prs, onRefreshPR, refreshingPRIds = new Set() }) => (
-  <Table size="small" sx={{ tableLayout: 'fixed', width: '100%' }}>
+  <Table size="small" sx={{ tableLayout: 'fixed', width: '100%', minWidth: 1100 }}>
     <TableHead>
       <TableRow sx={{ bgcolor: 'grey.50' }}>
         <TableCell sx={{ fontWeight: 700, pl: 3, width: '32%' }}>Title</TableCell>
         <TableCell sx={{ fontWeight: 700, width: '16%' }}>Repository</TableCell>
         <TableCell sx={{ fontWeight: 700, width: '13%' }}>Author</TableCell>
-        <TableCell sx={{ fontWeight: 700, width: '9%' }}>Status</TableCell>
-        <TableCell sx={{ fontWeight: 700, width: '9%' }}>Created</TableCell>
-        <TableCell sx={{ fontWeight: 700, width: 130 }} align="center">Info</TableCell>
-          <TableCell sx={{ fontWeight: 700, width: '11%' }}>My Role</TableCell>
+        <TableCell sx={{ fontWeight: 700, width: '7%' }}>Status</TableCell>
+        <TableCell sx={{ fontWeight: 700, width: '7%' }}>Created</TableCell>
+        <TableCell sx={{ fontWeight: 700, width: '7%' }} align="center">My Role</TableCell>
+        <TableCell sx={{ fontWeight: 700, width: 160 }} align="center">Info</TableCell>
       </TableRow>
     </TableHead>
     <TableBody>
@@ -370,6 +379,7 @@ const PRTable: React.FC<{
           <TableCell>
             <Typography variant="body2" noWrap>{new Date(pr.createdDate).toLocaleDateString()}</Typography>
           </TableCell>
+          <TableCell align="center"><ReviewerTypeIcon type={pr.reviewerType} /></TableCell>
           <TableCell align="center">
             <PRInfoCell
               pr={pr}
@@ -378,7 +388,6 @@ const PRTable: React.FC<{
               showRefreshButton={Boolean(onRefreshPR)}
             />
           </TableCell>
-          <TableCell><ReviewerTypeChip type={pr.reviewerType} /></TableCell>
         </TableRow>
       ))}
     </TableBody>
@@ -412,12 +421,22 @@ const StatusChip: React.FC<{ status: string; isDraft?: boolean }> = ({ status, i
   return <Chip label={status} color={colorMap[status?.toLowerCase()] ?? 'default'} size="small" />;
 };
 
-const ReviewerTypeChip: React.FC<{ type: 'Required' | 'Optional' | null }> = ({ type }) =>
-  type ? (
-    <Chip label={type} size="small"
-      color={type === 'Required' ? 'error' : 'default'}
-      variant={type === 'Required' ? 'filled' : 'outlined'}
-    />
-  ) : null;
+const ReviewerTypeIcon: React.FC<{ type: 'Required' | 'Optional' | null }> = ({ type }) => {
+  if (type === 'Required') {
+    return (
+      <Tooltip title="Required reviewer">
+        <StarIcon fontSize="small" color="error" titleAccess="Required reviewer" />
+      </Tooltip>
+    );
+  }
+  if (type === 'Optional') {
+    return (
+      <Tooltip title="Optional reviewer">
+        <StarOutlineIcon fontSize="small" color="action" titleAccess="Optional reviewer" />
+      </Tooltip>
+    );
+  }
+  return null;
+};
 
 export default RepositoryGroupWidget;

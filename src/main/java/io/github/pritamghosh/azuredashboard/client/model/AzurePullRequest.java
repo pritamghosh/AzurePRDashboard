@@ -122,12 +122,12 @@ public class AzurePullRequest {
     @Getter @Setter @NoArgsConstructor
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class Links {
-        private Href web;
+        private HrefData web;
     }
 
     @Getter @Setter @NoArgsConstructor
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public static class Href {
+    public static class HrefData {
         private String href;
     }
 }
