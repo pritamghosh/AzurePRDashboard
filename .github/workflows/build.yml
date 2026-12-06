@@ -1,58 +1,118 @@
-name: Maven Build and Package
+name: Maven Build and Security Analysis
 
 on:
   push:
-    branches: [ master, main, develop ]
-  pull_request:
     branches:
-      - '**'
+      - main
+      - master
+      - develop
+  pull_request:
 
 permissions:
   contents: read
   id-token: write
+  security-events: write
 
 env:
+  JAVA_VERSION: 25
   NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
 
 jobs:
-  build:
+  build-and-analyze:
     runs-on: ubuntu-latest
-
-    strategy:
-      fail-fast: false
-      matrix:
-        language:
-          - java
-          - javascript-typescript
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Set up JDK 25
+      - name: Set up JDK
         uses: actions/setup-java@v4
         with:
-          java-version: '25'
-          distribution: 'temurin'
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
           cache: maven
-          
+
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v3
         with:
-          languages: ${{ matrix.language }}
-          
-      - name: Build with Maven
+          languages: java,javascript-typescript
+
+      - name: Cache SonarQube packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.sonar/cache
+          key: ${{ runner.os }}-sonar
+          restore-keys: |
+            ${{ runner.os }}-sonar
+
+      - name: Build Backend
         run: mvn clean package -DskipTests
 
-      - name: Cache NVD Data
+      # Uncomment if your React app is not built by Maven
+      #- name: Build Frontend
+      #  run: |
+      #    cd frontend
+      #    npm ci
+      #    npm run build
+
+      - name: Upload JAR Artifacts
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jar-artifacts
+          path: target/*.jar
+          retention-days: 30
+
+      - uses: SonarSource/sonarqube-auth-action@v2
+
+      - name: SonarQube Scan
+        uses: SonarSource/sonarqube-scan-action@v6
+        with:
+          args: >
+            -Dsonar.organization=pritamghosh
+            -Dsonar.projectKey=pritamghosh_AzurePRDashboard
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v3
+
+  dependency-check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+
+      - name: Restore Dependency Check Cache
         uses: actions/cache@v4
         with:
           path: ~/.dependency-check
           key: nvd-cache-${{ runner.os }}
           restore-keys: |
             nvd-cache-${{ runner.os }}
-      - run: |
-          mvn org.owasp:dependency-check-maven:check
+
+      - name: Verify NVD API Key
+        run: |
+          if [ -z "$NVD_API_KEY" ]; then
+            echo "NVD_API_KEY is missing"
+            exit 1
+          fi
+
+      - name: Run Dependency Check
+        run: |
+          mvn org.owasp:dependency-check-maven:check \
+            -Dformats=HTML,JSON,XML,SARIF
+
+      - name: Upload SARIF Report
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: target/dependency-check-report.sarif
 
       - name: Upload Dependency Check Reports
         uses: actions/upload-artifact@v4
@@ -62,31 +122,4 @@ jobs:
             target/dependency-check-report.html
             target/dependency-check-report.xml
             target/dependency-check-report.json
-
-      - name: Upload JAR artifacts
-        uses: actions/upload-artifact@v4
-        if: success()
-        with:
-          name: jar-artifacts
-          path: target/*.jar
-          retention-days: 30
-
-      - name: Cache SonarQube packages
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: ~/.sonar/cache
-          key: ${{ runner.os }}-sonar
-          restore-keys: ${{ runner.os }}-sonar
-
-      - uses: SonarSource/sonarqube-auth-action@57f93c73fe9a63077e3c52c9c222286ec0466070
-        id: auth
-      - name: SonarQube Scan
-        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
-        with:
-          args: >
-            -Dsonar.organization=pritamghosh
-            -Dsonar.projectKey=pritamghosh_AzurePRDashboard
-            -Dsonar.coverage.exclusions=**/*
-            
-      - name: Perform Analysis
-        uses: github/codeql-action/analyze@v3
+            target/dependency-check-report.sarif
