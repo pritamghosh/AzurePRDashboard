@@ -10,8 +10,6 @@ on:
 
 permissions:
   contents: read
-  id-token: write
-  security-events: write
 
 env:
   JAVA_VERSION: 25
@@ -20,6 +18,10 @@ env:
 jobs:
   build-and-analyze:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      security-events: write
 
     steps:
       - name: Checkout code
@@ -97,19 +99,6 @@ jobs:
           key: nvd-cache-${{ runner.os }}
           restore-keys: |
             nvd-cache-${{ runner.os }}
-
-      - name: Verify NVD API Key
-        run: |
-          if [ -z "$NVD_API_KEY" ]; then
-            echo "NVD_API_KEY is missing"
-            exit 1
-          fi
-
-      - name: Test NVD API
-        run: |
-          curl -I \
-            -H "apiKey: $NVD_API_KEY" \
-            "https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=1"
 
       - name: Run Dependency Check
         run: |
