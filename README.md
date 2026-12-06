@@ -83,6 +83,7 @@ Built with **Spring Boot 4.0.6** (backend) and **React + TypeScript + Material U
 | Auth | HTTP Basic with PAT as password | Azure DevOps standard; simple to implement |
 | PAT storage | Gitignored local YAML file | Never in source control; no secrets manager needed for personal use |
 | Dev proxy | Vite proxy → `:8080` | Eliminates CORS issues during development |
+| Identity cache | Bounded Caffeine caches via `@Cacheable`: 10 minutes for ID lookups and 1 minute for searches | Reduces repeated Azure identity requests while keeping search results fresher |
 
 ---
 
