@@ -1,3 +1,10 @@
+/*
+ * Copyright © 2026 Pritam Ghosh.
+ *
+ * Licensed under the MIT License.
+ * See the LICENSE file in the project root for license information.
+ */
+
 package io.github.pritamghosh.azuredashboard;
 
 import org.junit.jupiter.api.Test;
@@ -17,4 +24,3 @@ class AzureDashboardApplicationTests {
         // Verifies the Spring application context starts without errors.
     }
 }
-

@@ -1,17 +1,24 @@
+/*
+ * Copyright © 2026 Pritam Ghosh.
+ *
+ * Licensed under the MIT License.
+ * See the LICENSE file in the project root for license information.
+ */
+
 package io.github.pritamghosh.azuredashboard.model;
 
-import lombok.Getter;
-
 import java.util.List;
+
+import lombok.Getter;
 
 /**
  * Full response payload for GET /api/dashboard/repository-groups.
  *
- * Contains:
- *  - groups: named groups defined in azure.devops.repository-groups config,
- *            only included if they contain at least one PR.
- *  - ungrouped: repos that matched no configured prefix (shown as "Other"),
- *               null if every repo belongs to a configured group.
+ *<p>Contains:
+ * - groups: named groups defined in azure.devops.repository-groups config,
+ * only included if they contain at least one PR.
+ * - ungrouped: repos that matched no configured prefix (shown as "Other"),
+ * null if every repo belongs to a configured group.
  */
 @Getter
 public class RepositoryGroupSummaryDto {
@@ -28,8 +35,16 @@ public class RepositoryGroupSummaryDto {
      */
     private RepositoryGroupDto ungrouped;
 
-    private RepositoryGroupSummaryDto() {}
+    private RepositoryGroupSummaryDto() {
+    }
 
+    /**
+     * Creates the configured groups and optional catch-all group response.
+     *
+     * @param groups    configured groups containing active pull requests
+     * @param ungrouped catch-all group, or {@code null} when no repositories are ungrouped
+     * @return the repository-group summary
+     */
     public static RepositoryGroupSummaryDto of(
             List<RepositoryGroupDto> groups,
             RepositoryGroupDto ungrouped) {

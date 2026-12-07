@@ -368,10 +368,10 @@ The Maven build process automatically:
 3. Packages everything into a single JAR with embedded static files
 
 ```bash
-mvn clean package
+mvn clean verify
 ```
 
-That's it. The JAR is self-contained and ready to run.
+This runs Checkstyle using `checkstyle/checkstyle.xml` and `checkstyle/suppressions.xml`, then packages the application into a self-contained JAR.
 
 On pushes, CI deploys the Maven artifact after the build, CodeQL analysis, and dependency check all succeed. Pull requests run validation but do not publish artifacts.
 

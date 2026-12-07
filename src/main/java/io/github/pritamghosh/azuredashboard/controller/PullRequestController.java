@@ -1,10 +1,11 @@
-package io.github.pritamghosh.azuredashboard.controller;
+/*
+ * Copyright © 2026 Pritam Ghosh.
+ *
+ * Licensed under the MIT License.
+ * See the LICENSE file in the project root for license information.
+ */
 
-import java.time.DateTimeException;
-import java.time.Duration;
-import java.time.Instant;
-import java.time.ZoneId;
-import java.util.List;
+package io.github.pritamghosh.azuredashboard.controller;
 
 import io.github.pritamghosh.azuredashboard.config.AzureDevOpsProperties;
 import io.github.pritamghosh.azuredashboard.context.CurrentUserContext;
@@ -21,6 +22,13 @@ import io.github.pritamghosh.azuredashboard.model.UpdatePullRequestCommentStatus
 import io.github.pritamghosh.azuredashboard.model.UserDto;
 import io.github.pritamghosh.azuredashboard.model.WorkItemDto;
 import io.github.pritamghosh.azuredashboard.service.PullRequestService;
+
+import java.time.DateTimeException;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.List;
+
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.http.HttpStatus;
@@ -50,7 +58,12 @@ public class PullRequestController {
     private final CurrentUserContext userContext;
     private final AzureDevOpsProperties properties;
 
-    /** Returns the current authenticated user's id, display name, and image URL. GET /api/user */
+    /**
+     * Returns the current authenticated user's ID, display name, and image URL.
+     * GET /api/user
+     *
+     * @return the current authenticated user's identity
+     */
     @GetMapping("/user")
     public Mono<UserDto> getCurrentUser() {
         return userContext.getUserInfo();
@@ -58,7 +71,9 @@ public class PullRequestController {
 
     /**
      * Returns active pull requests created by the authenticated user.
-     * GET /api/pullrequests/mine
+     * {@code GET /api/pullrequests/mine}
+     *
+     * @return the current user's active pull requests
      */
     @GetMapping("/pullrequests/mine")
     public Mono<List<PullRequestDto>> getMyPullRequests() {
@@ -67,7 +82,12 @@ public class PullRequestController {
 
     /**
      * Returns completed pull requests created by the authenticated user within a lookback period.
-     * GET /api/pullrequests/mine/completed?page=1&pageSize=20
+     * {@code GET /api/pullrequests/mine/completed?page=1&pageSize=20}
+     *
+     * @param timeframe optional lookback duration; defaults to the configured period
+     * @param page one-based page number
+     * @param pageSize maximum number of pull requests in the page
+     * @return the requested page of completed pull requests
      */
     @GetMapping("/pullrequests/mine/completed")
     public Mono<PullRequestPage> getMyCompletedPullRequests(
@@ -76,33 +96,35 @@ public class PullRequestController {
             @RequestParam(defaultValue = "${azure.devops.pr.my.completed.default-page-size}") Integer pageSize) {
         if (timeframe != null && (timeframe.isNegative() || timeframe.isZero())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "timeframe must be a positive duration such as 30d, 30m, or 2h");
+                                              "timeframe must be a positive duration such as 30d, 30m, or 2h");
         }
         if (page == null || pageSize == null || page < 1 || pageSize < 1 || pageSize > 100) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "page must be at least 1 and pageSize must be between 1 and 100");
+                                              "page must be at least 1 and pageSize must be between 1 and 100");
         }
         try {
             Instant now = Instant.now();
             Instant completedSince = timeframe == null
                     ? now.atZone(ZoneId.systemDefault())
-                            .minus(properties.getPr().getMy().getCompleted().defaultTimeframe())
-                            .toInstant()
+                    .minus(properties.getPr().getMy().getCompleted().defaultTimeframe())
+                    .toInstant()
                     : now.minus(timeframe);
             return pullRequestService.getMyCompletedPullRequests(
-                    new PullRequestQuery(completedSince, page, pageSize))
+                            new PullRequestQuery(completedSince, page, pageSize))
                     .onErrorMap(e -> e instanceof DateTimeException || e instanceof ArithmeticException,
-                            e -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                                    "timeframe or pagination is outside the supported range", e));
+                                e -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                                                                 "timeframe or pagination is outside the supported range", e));
         } catch (DateTimeException | ArithmeticException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "timeframe or pagination is outside the supported range", e);
+                                              "timeframe or pagination is outside the supported range", e);
         }
     }
 
     /**
      * Returns active pull requests where the authenticated user is a reviewer.
-     * GET /api/pullrequests/review
+     * {@code GET /api/pullrequests/review}
+     *
+     * @return active pull requests assigned to the current user for review
      */
     @GetMapping("/pullrequests/review")
     public Mono<List<PullRequestDto>> getReviewPullRequests() {
@@ -112,7 +134,10 @@ public class PullRequestController {
     /**
      * Refreshes a single pull request by ID and returns the updated DTO.
      * Called by the per-row refresh button on the dashboard.
-     * GET /api/pullrequests/{id}
+     * {@code GET /api/pullrequests/{id}}
+     *
+     * @param id Azure DevOps pull request ID
+     * @return the refreshed pull request
      */
     @GetMapping("/pullrequests/{id}")
     public Mono<PullRequestDto> refreshPullRequest(@PathVariable int id) {
@@ -121,7 +146,10 @@ public class PullRequestController {
 
     /**
      * Returns comment threads, comment details, and thread status counts for a pull request.
-     * GET /api/pullrequests/{id}/comments
+     * {@code GET /api/pullrequests/{id}/comments}
+     *
+     * @param id Azure DevOps pull request ID
+     * @return comment threads and status counts
      */
     @GetMapping("/pullrequests/{id}/comments")
     public Mono<PullRequestCommentsDto> getPullRequestComments(@PathVariable int id) {
@@ -130,7 +158,10 @@ public class PullRequestController {
 
     /**
      * Adds a reply to an existing comment thread, or creates a new thread when threadId is omitted.
-     * POST /api/pullrequests/comments
+     * {@code POST /api/pullrequests/comments}
+     *
+     * @param request pull request ID, optional thread ID, and comment content
+     * @return a publisher that completes when the comment is created
      */
     @PostMapping("/pullrequests/comments")
     @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -146,12 +177,17 @@ public class PullRequestController {
         }
         return pullRequestService.addPullRequestComment(request)
                 .onErrorMap(IllegalArgumentException.class,
-                        e -> new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e));
+                            e -> new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e));
     }
 
     /**
      * Updates a pull request comment thread status.
-     * PATCH /api/pullrequests/{pullRequestId}/comments/{threadId}/status
+     * {@code PATCH /api/pullrequests/{pullRequestId}/comments/{threadId}/status}
+     *
+     * @param pullRequestId Azure DevOps pull request ID
+     * @param threadId comment thread ID
+     * @param request requested thread status
+     * @return a publisher that completes when the status is updated
      */
     @PatchMapping("/pullrequests/{pullRequestId}/comments/{threadId}/status")
     @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -173,7 +209,10 @@ public class PullRequestController {
     /**
      * Returns work items linked to a pull request with title, type and state.
      * Fetched lazily by the frontend when the merge-status popover is opened.
-     * GET /api/pullrequests/{id}/workitems
+     * {@code GET /api/pullrequests/{id}/workitems}
+     *
+     * @param id Azure DevOps pull request ID
+     * @return linked work items
      */
     @GetMapping("/pullrequests/{id}/workitems")
     public Mono<List<WorkItemDto>> getWorkItems(@PathVariable int id) {
@@ -183,7 +222,10 @@ public class PullRequestController {
     /**
      * Returns branch policy evaluation results for a pull request.
      * Policies with status "notApplicable" are filtered out server-side.
-     * GET /api/pullrequests/{id}/policy-evaluations
+     * {@code GET /api/pullrequests/{id}/policy-evaluations}
+     *
+     * @param id Azure DevOps pull request ID
+     * @return applicable branch policy evaluations
      */
     @GetMapping("/pullrequests/{id}/policy-evaluations")
     public Mono<List<PolicyEvaluationDto>> getPolicyEvaluations(@PathVariable int id) {
@@ -192,7 +234,12 @@ public class PullRequestController {
 
     /**
      * Returns dashboard summary: PR counts + last refresh timestamp.
-     * GET /api/dashboard/summary?active=true&assigned=true&completed=false
+     * {@code GET /api/dashboard/summary?active=true&assigned=true&completed=false}
+     *
+     * @param active whether to include the current user's active pull requests
+     * @param assigned whether to include pull requests assigned to the current user for review
+     * @param completed whether to include the current user's completed pull requests
+     * @return the requested dashboard counts and refresh metadata
      */
     @GetMapping("/dashboard/summary")
     public Mono<DashboardSummaryDto> getDashboardSummary(
@@ -207,7 +254,9 @@ public class PullRequestController {
      * Returns PR counts grouped by repository prefix rules from configuration.
      * Each group contains per-repository breakdowns (assigned + review counts).
      * Repositories matching no configured prefix appear in an "Other" catch-all.
-     * GET /api/dashboard/repository-groups
+     * {@code GET /api/dashboard/repository-groups}
+     *
+     * @return pull request counts grouped by repository
      */
     @GetMapping("/dashboard/repository-groups")
     public Mono<RepositoryGroupSummaryDto> getRepositoryGroups() {

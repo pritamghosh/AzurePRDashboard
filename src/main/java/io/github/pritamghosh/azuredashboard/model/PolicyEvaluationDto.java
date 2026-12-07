@@ -1,30 +1,24 @@
-package io.github.pritamghosh.azuredashboard.model;
+/*
+ * Copyright © 2026 Pritam Ghosh.
+ *
+ * Licensed under the MIT License.
+ * See the LICENSE file in the project root for license information.
+ */
 
-import lombok.AllArgsConstructor;
-import lombok.Getter;
+package io.github.pritamghosh.azuredashboard.model;
 
 /**
  * A single branch policy evaluation result for a pull request.
  *
- * status values from Azure DevOps policy/evaluations API:
- *   approved | rejected | running | queued | notApplicable | broken
+ *<p>status values from Azure DevOps policy/evaluations API:
+ * approved | rejected | running | queued | notApplicable | broken
+ *
+ * @param policyName Human-readable policy name (e.g. "Minimum number of reviewers").
+ * @param status     Evaluation status.
+ *                   approved | rejected | running | queued | notApplicable | broken
+ * @param blocking   When true, a non-approved status blocks the PR from being merged.
  */
-@Getter
-@AllArgsConstructor
-public class PolicyEvaluationDto {
+public record PolicyEvaluationDto(String policyName, String status, boolean blocking) {
 
-    /** Human-readable policy name (e.g. "Minimum number of reviewers"). */
-    private final String policyName;
-
-    /**
-     * Evaluation status.
-     * approved | rejected | running | queued | notApplicable | broken
-     */
-    private final String status;
-
-    /**
-     * When true, a non-approved status blocks the PR from being merged.
-     */
-    private final boolean blocking;
 }
 

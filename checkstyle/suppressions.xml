@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE suppressions PUBLIC
+    "-//Checkstyle//DTD SuppressionFilter Configuration 1.2//EN"
+    "https://checkstyle.org/dtds/suppressions_1_2.dtd">
+<suppressions>
+    <!--
+        Suppressions for Google Checkstyle rules.
+        Add entries here to suppress specific checks on specific files.
+
+        Example:
+        <suppress checks="MissingJavadocMethod" files=".*Test\.java"/>
+    -->
+    <suppress
+        checks="RegexpMultiline"
+        files=".*Test\.java"
+        message="File must start with the SITA copyright statement:.*"/>
+
+</suppressions>
+
+

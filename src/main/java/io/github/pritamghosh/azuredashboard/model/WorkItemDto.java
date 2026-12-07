@@ -1,37 +1,27 @@
-package io.github.pritamghosh.azuredashboard.model;
+/*
+ * Copyright © 2026 Pritam Ghosh.
+ *
+ * Licensed under the MIT License.
+ * See the LICENSE file in the project root for license information.
+ */
 
-import lombok.AllArgsConstructor;
-import lombok.Getter;
+package io.github.pritamghosh.azuredashboard.model;
 
 /**
  * Data Transfer Object for a single work item linked to a pull request.
  *
- * Sent to the React frontend as part of the
+ *<p>Sent to the React frontend as part of the
  * {@code GET /api/pullrequests/{id}/workitems} response.
+ *
+ * @param id           Azure DevOps work item numeric ID.
+ * @param title        Work item title (System.Title field).
+ * @param workItemType Work item type (System.WorkItemType field).
+ *                     Examples: Bug, Task, User Story, Feature, Epic, Test Case.
+ * @param state        Current state (System.State field).
+ *                     Examples: Active, Resolved, Closed, New.
+ * @param url          Browser-ready URL — opens the work item in Azure DevOps.
  */
-@Getter
-@AllArgsConstructor
-public class WorkItemDto {
+public record WorkItemDto(int id, String title, String workItemType, String state, String url) {
 
-    /** Azure DevOps work item numeric ID. */
-    private final int id;
-
-    /** Work item title (System.Title field). */
-    private final String title;
-
-    /**
-     * Work item type (System.WorkItemType field).
-     * Examples: Bug, Task, User Story, Feature, Epic, Test Case.
-     */
-    private final String workItemType;
-
-    /**
-     * Current state (System.State field).
-     * Examples: Active, Resolved, Closed, New.
-     */
-    private final String state;
-
-    /** Browser-ready URL — opens the work item in Azure DevOps. */
-    private final String url;
 }
 
