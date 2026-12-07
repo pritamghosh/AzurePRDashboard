@@ -412,6 +412,7 @@ Every PR table renders a unified **Info** column powered by the `PRInfoCell` com
 - **Status icon** — merge-readiness (click for details popover)
 - **Auto-complete badge** _(purple play icon)_ — shown when auto-complete is enabled
 - **Work-item count** _(link icon)_ — number of linked work items
+- **Comment count** _(comment icon)_ — click to open the comment drawer with Active selected; Active/Resolved chips in the details popover open it with that status filter
 - **Refresh button** _(rotate icon)_ — re-fetch that single PR without refreshing the whole dashboard
 
 ---

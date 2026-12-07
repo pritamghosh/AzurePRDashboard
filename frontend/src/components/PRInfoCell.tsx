@@ -17,7 +17,7 @@ import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import type { PolicyEvaluation, PullRequest, PullRequestComments, WorkItem } from '../types/PullRequest';
 import { fetchPolicyEvaluations, fetchPullRequestComments, fetchWorkItems } from '../api/pullRequestApi';
 import PRMergeStatusBadge from './PRMergeStatusBadge';
-import PullRequestCommentsDrawer from './PullRequestCommentsDrawer';
+import PullRequestCommentsDrawer, { type CommentStatusFilter } from './PullRequestCommentsDrawer';
 
 interface PRInfoCellProps {
   pr: PullRequest;
@@ -27,6 +27,26 @@ interface PRInfoCellProps {
   showRefreshButton?: boolean;
   detailsIcon?: 'reviewers' | 'info';
 }
+
+const getReviewerChipColor = (
+  requiredCount: number,
+  approvedCount: number,
+  hasRejectedReviewer: boolean,
+): 'default' | 'success' | 'error' | 'warning' => {
+  if (requiredCount === 0) return 'default';
+  if (approvedCount === requiredCount) return 'success';
+  if (hasRejectedReviewer) return 'error';
+  return 'warning';
+};
+
+const getCommentChipColor = (
+  activeThreads: number,
+  totalComments: number,
+): 'success' | 'warning' | 'error' => {
+  if (activeThreads === 0) return 'success';
+  if (totalComments > 0 && activeThreads / totalComments <= 0.3) return 'warning';
+  return 'error';
+};
 
 /**
  * Unified "Info" cell used in every PR table.
@@ -49,6 +69,7 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
   const [comments,         setComments]         = useState<PullRequestComments | null>(null);
   const [commentsLoading,  setCommentsLoading]  = useState(false);
   const [commentsError,    setCommentsError]    = useState(false);
+  const [commentStatusFilter, setCommentStatusFilter] = useState<CommentStatusFilter>('active');
 
   // Controlled popover anchor — shared by status badge, AC icon, and link icon
   const [popoverAnchor, setPopoverAnchor] = useState<HTMLElement | null>(null);
@@ -92,20 +113,26 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
   const approvedRequired = required.filter(
     (reviewer) => reviewer.vote === 'Approved' || reviewer.vote === 'ApprovedWithSuggestions',
   ).length;
-  const reviewerChipColor = required.length === 0
-    ? 'default'
-    : approvedRequired === required.length
-      ? 'success'
-      : required.some((reviewer) => reviewer.vote === 'Rejected')
-        ? 'error'
-        : 'warning';
+  const reviewerChipColor = getReviewerChipColor(
+    required.length,
+    approvedRequired,
+    required.some((reviewer) => reviewer.vote === 'Rejected'),
+  );
 
   const handleOpenPopover = (e: React.MouseEvent<HTMLElement>) => {
     e.stopPropagation();
     setPopoverAnchor(e.currentTarget);
   };
   const handleClosePopover = () => setPopoverAnchor(null);
-  const handleCommentStatusClick = () => setCommentsDrawerOpen(true);
+  const handleCommentStatusClick = (statusFilter: CommentStatusFilter = 'active') => {
+    setPopoverAnchor(null);
+    setCommentStatusFilter(statusFilter);
+    setCommentsDrawerOpen(true);
+  };
+  const handleCommentsChipClick = (e: React.MouseEvent<HTMLElement>) => {
+    e.stopPropagation();
+    handleCommentStatusClick();
+  };
   const handleRefresh = () => {
     setCommentsRefreshKey((key) => key + 1);
     onRefresh?.();
@@ -214,27 +241,21 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
 
       {comments && comments.totalComments > 0 && (
         <Tooltip
-          title={`${comments.activeThreads} active / ${comments.totalComments} total comments — click for details`}
+          title={`${comments.activeThreads} active / ${comments.totalComments} total comments — click to view`}
           placement="top"
         >
           <Chip
             icon={<CommentIcon sx={{ fontSize: '14px !important' }} />}
             label={`${comments.activeThreads}/${comments.totalComments}`}
             size="small"
-            color={
-              comments.activeThreads === 0
-                ? 'success'
-                : comments.activeThreads / comments.totalComments <= 0.3
-                  ? 'warning'
-                  : 'error'
-            }
+            color={getCommentChipColor(comments.activeThreads, comments.totalComments)}
             variant={
               comments.activeThreads === 0
                 || comments.activeThreads / comments.totalComments > 0.3
                 ? 'filled'
                 : 'outlined'
             }
-            onClick={handleOpenPopover}
+            onClick={handleCommentsChipClick}
             sx={{
               height: 18,
               fontSize: '0.6rem',
@@ -255,6 +276,7 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
           <span>
             <IconButton
               size="small"
+              color="primary"
               onClick={(e) => { e.stopPropagation(); handleRefresh(); }}
               disabled={refreshing}
               sx={{ p: 0.25, ml: 0.5, flexShrink: 0 }}
@@ -269,6 +291,7 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
 
       <PullRequestCommentsDrawer
         open={commentsDrawerOpen}
+        initialStatusFilter={commentStatusFilter}
         onClose={() => setCommentsDrawerOpen(false)}
         pullRequest={pr}
         comments={comments}

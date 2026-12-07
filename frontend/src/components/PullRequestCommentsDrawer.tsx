@@ -45,11 +45,27 @@ import type { Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { IdentityInfo, PullRequest, PullRequestComment, PullRequestComments } from '../types/PullRequest';
 
-type StatusFilter = 'all' | 'active' | 'resolved';
-const STATUS_FILTERS = new Set<StatusFilter>(['all', 'active', 'resolved']);
+export type CommentStatusFilter = 'all' | 'active' | 'resolved';
+const STATUS_FILTERS = new Set<CommentStatusFilter>(['all', 'active', 'resolved']);
+
+const getEmptyCommentsMessage = (statusFilter: CommentStatusFilter, authorFilter: string): string => {
+  if (statusFilter === 'all' && authorFilter === 'all') {
+    return 'There are no comments on this pull request yet.';
+  }
+
+  const selectedFilters: string[] = [];
+  if (statusFilter !== 'all') {
+    selectedFilters.push(`status "${statusFilter}"`);
+  }
+  if (authorFilter !== 'all') {
+    selectedFilters.push(`author "${authorFilter}"`);
+  }
+  return `No comments found for ${selectedFilters.join(' and ')}.`;
+};
 
 interface PullRequestCommentsDrawerProps {
   open: boolean;
+  initialStatusFilter: CommentStatusFilter;
   onClose: () => void;
   pullRequest: Pick<PullRequest, 'id' | 'title' | 'repositoryName' | 'targetBranch' | 'url'>;
   comments: PullRequestComments | null;
@@ -789,8 +805,8 @@ const CommentComposer: React.FC<CommentComposerProps> = ({
   );
 };
 
-const isStatusFilter = (value: string): value is StatusFilter =>
-  STATUS_FILTERS.has(value as StatusFilter);
+const isStatusFilter = (value: string): value is CommentStatusFilter =>
+  STATUS_FILTERS.has(value as CommentStatusFilter);
 
 const normalizeStatus = (status: string | null): string | null => {
   const normalized = status?.toLowerCase() ?? null;
@@ -1007,9 +1023,9 @@ const MarkdownContent: React.FC<{ content: string | null }> = ({ content }) => {
 };
 
 const PullRequestCommentsDrawer: React.FC<PullRequestCommentsDrawerProps> = ({
-  open, onClose, pullRequest, comments, loading, error, onCommentSubmitted, onRefreshComments,
+  open, initialStatusFilter, onClose, pullRequest, comments, loading, error, onCommentSubmitted, onRefreshComments,
 }) => {
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [statusFilter, setStatusFilter] = useState<CommentStatusFilter>(initialStatusFilter);
   const [authorFilter, setAuthorFilter] = useState('all');
   const [collapsedCommentIds, setCollapsedCommentIds] = useState<Set<number>>(() => new Set());
   const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({});
@@ -1021,6 +1037,12 @@ const PullRequestCommentsDrawer: React.FC<PullRequestCommentsDrawerProps> = ({
   const [newCommentDraft, setNewCommentDraft] = useState('');
   const [newCommentError, setNewCommentError] = useState('');
   const [creatingComment, setCreatingComment] = useState(false);
+  useEffect(() => {
+    if (open) {
+      setStatusFilter(initialStatusFilter);
+    }
+  }, [open, initialStatusFilter]);
+
   const authors = useMemo(() => collectAuthors(comments), [comments]);
   const repositoryUrl = /\/pullrequest\/\d+\/?$/i.test(pullRequest.url)
     ? pullRequest.url.replace(/\/pullrequest\/\d+\/?$/i, '')
@@ -1040,6 +1062,7 @@ const PullRequestCommentsDrawer: React.FC<PullRequestCommentsDrawerProps> = ({
     });
   }, [comments, statusFilter, authorFilter]);
   const visibleCommentCount = visibleComments.length;
+  const emptyCommentsMessage = getEmptyCommentsMessage(statusFilter, authorFilter);
 
   const toggleComment = (commentId: number) => {
     setCollapsedCommentIds((previous) => {
@@ -1329,9 +1352,7 @@ const PullRequestCommentsDrawer: React.FC<PullRequestCommentsDrawerProps> = ({
               </Avatar>
               <Typography variant="h6" fontWeight={700}>No comments found</Typography>
               <Typography variant="body2" color="text.secondary" mt={0.5}>
-                {statusFilter === 'all' && authorFilter === 'all'
-                  ? 'There are no comments on this pull request yet.'
-                  : 'No comments match these filters. Try another status or author.'}
+                {emptyCommentsMessage}
               </Typography>
             </Paper>
           )}

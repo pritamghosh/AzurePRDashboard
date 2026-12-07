@@ -24,6 +24,7 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import PeopleAltIcon from '@mui/icons-material/PeopleAlt';
 import type { MergeInfo, PolicyEvaluation, PullRequestComments, ReviewerInfo, WorkItem } from '../types/PullRequest';
 import { fetchPolicyEvaluations, fetchWorkItems } from '../api/pullRequestApi';
+import type { CommentStatusFilter } from './PullRequestCommentsDrawer';
 
 interface PRMergeStatusBadgeProps {
   mergeInfo: MergeInfo;
@@ -36,7 +37,7 @@ interface PRMergeStatusBadgeProps {
   preloadedComments: PullRequestComments | null;
   commentsLoading: boolean;
   commentsError: boolean;
-  onCommentStatusClick: () => void;
+  onCommentStatusClick: (statusFilter: CommentStatusFilter) => void;
   onRefresh?: () => void;
   refreshing?: boolean;
   /**
@@ -50,6 +51,12 @@ interface PRMergeStatusBadgeProps {
   /** Called to close the popover in controlled mode. */
   onBadgeClose?: () => void;
 }
+
+const getPopoverStatusLabel = (isCompleted: boolean, readyToMerge: boolean): string => {
+  if (isCompleted) return 'Merged';
+  if (readyToMerge) return 'Ready to Merge';
+  return 'Not Ready to Merge';
+};
 
 /**
  * Small icon badge in every PR row.
@@ -94,8 +101,7 @@ const PRMergeStatusBadge: React.FC<PRMergeStatusBadgeProps> = ({
   const badgeId = open ? 'merge-status-popover' : undefined;
 
   // Once policies are loaded, override readyToMerge if any blocking policy is not approved.
-  const hasBlockingViolations =
-    policies !== null && policies.some((p) => p.blocking && p.status !== 'approved');
+  const hasBlockingViolations = policies?.some((p) => p.blocking && p.status !== 'approved') ?? false;
   const effectiveMergeInfo: MergeInfo = hasBlockingViolations
     ? { ...mergeInfo, readyToMerge: false }
     : mergeInfo;
@@ -134,13 +140,13 @@ const PRMergeStatusBadge: React.FC<PRMergeStatusBadgeProps> = ({
     }
   };
 
-  const handleCommentStatusClick = () => {
+  const handleCommentStatusClick = (statusFilter: CommentStatusFilter) => {
     if (isControlled) {
       onBadgeClose?.();
     } else {
       setInternalAnchor(null);
     }
-    onCommentStatusClick();
+    onCommentStatusClick(statusFilter);
   };
 
   const handleRefresh = (e: React.MouseEvent) => {
@@ -181,6 +187,9 @@ const PRMergeStatusBadge: React.FC<PRMergeStatusBadgeProps> = ({
           sx={{
             px: 2, py: 1.5,
             display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+            bgcolor: 'grey.100',
+            borderTopLeftRadius: 2,
+            borderTopRightRadius: 2,
           }}
         >
           <Box display="flex" alignItems="center" gap={1}>
@@ -189,9 +198,7 @@ const PRMergeStatusBadge: React.FC<PRMergeStatusBadgeProps> = ({
               : <BadgeIcon sx={{ color, fontSize: 20 }} />}
             <Box>
               <Typography fontWeight={700} variant="body2" lineHeight={1.2}>
-                {isCompleted
-                  ? 'Merged'
-                  : effectiveMergeInfo.readyToMerge ? 'Ready to Merge' : 'Not Ready to Merge'}
+                {getPopoverStatusLabel(isCompleted, effectiveMergeInfo.readyToMerge)}
               </Typography>
               {!isCompleted && effectiveMergeInfo.draft && (
                 <Chip label="Draft" size="small" variant="outlined"
@@ -202,7 +209,7 @@ const PRMergeStatusBadge: React.FC<PRMergeStatusBadgeProps> = ({
 
           {onRefresh && (
             <Tooltip title="Refresh this PR">
-              <IconButton size="small" onClick={handleRefresh} disabled={refreshing} sx={{ p: 0.25, ml: 2 }}>
+              <IconButton size="small" color="primary" onClick={handleRefresh} disabled={refreshing} sx={{ p: 0.25, ml: 2 }}>
                 {refreshing
                   ? <CircularProgress size={14} />
                   : <RefreshIcon sx={{ fontSize: 16 }} />}
@@ -256,10 +263,10 @@ const PRMergeStatusBadge: React.FC<PRMergeStatusBadgeProps> = ({
               </Typography>
               <Box display="flex" flexWrap="wrap" gap={0.5}>
                 <Chip label={`Active ${preloadedComments.activeThreads}`} size="small" color="warning"
-                  onClick={handleCommentStatusClick}
+                  onClick={() => handleCommentStatusClick('active')}
                   sx={{ height: 20, fontSize: '0.65rem' }} />
                 <Chip label={`Resolved ${preloadedComments.resolvedThreads}`} size="small" color="info"
-                  onClick={handleCommentStatusClick}
+                  onClick={() => handleCommentStatusClick('resolved')}
                   sx={{ height: 20, fontSize: '0.65rem' }} />
               </Box>
             </Box>
