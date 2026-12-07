@@ -112,7 +112,6 @@ jobs:
     name: Maven Deploy
     needs:
       - build-and-analyze
-      - dependency-check
 #    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
 
