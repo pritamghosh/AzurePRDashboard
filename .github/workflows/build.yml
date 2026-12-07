@@ -6,7 +6,6 @@ on:
       - main
       - master
       - develop
-      - feature/azure-pr-devops-init
   pull_request:
 
 permissions:
