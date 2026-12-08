@@ -27,7 +27,7 @@
         <frontend-maven-plugin.version>1.15.1</frontend-maven-plugin.version>
         <sonar.organization>pritamghosh</sonar.organization>
         <sonar.projectKey>pritamghosh_AzurePRDashboard</sonar.projectKey>
-        <sonar.coverage.exclusions>**/*</sonar.coverage.exclusions>
+<!--        <sonar.coverage.exclusions>**/*</sonar.coverage.exclusions>-->
         <github.repo>pritamghosh/AzurePRDashboard</github.repo>
         <github.url>https://github.com/${github.repo}</github.url>
     </properties>
@@ -102,6 +102,11 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc-test</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>

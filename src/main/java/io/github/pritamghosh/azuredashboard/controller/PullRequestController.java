@@ -9,18 +9,14 @@ package io.github.pritamghosh.azuredashboard.controller;
 
 import io.github.pritamghosh.azuredashboard.config.AzureDevOpsProperties;
 import io.github.pritamghosh.azuredashboard.context.CurrentUserContext;
-import io.github.pritamghosh.azuredashboard.model.AddPullRequestCommentRequest;
 import io.github.pritamghosh.azuredashboard.model.DashboardSummaryDto;
 import io.github.pritamghosh.azuredashboard.model.DashboardSummaryRequest;
 import io.github.pritamghosh.azuredashboard.model.PolicyEvaluationDto;
-import io.github.pritamghosh.azuredashboard.model.PullRequestCommentsDto;
 import io.github.pritamghosh.azuredashboard.model.PullRequestDto;
 import io.github.pritamghosh.azuredashboard.model.PullRequestPage;
 import io.github.pritamghosh.azuredashboard.model.PullRequestQuery;
 import io.github.pritamghosh.azuredashboard.model.RepositoryGroupSummaryDto;
-import io.github.pritamghosh.azuredashboard.model.UpdatePullRequestCommentStatusRequest;
 import io.github.pritamghosh.azuredashboard.model.UserDto;
-import io.github.pritamghosh.azuredashboard.model.WorkItemDto;
 import io.github.pritamghosh.azuredashboard.service.PullRequestService;
 
 import java.time.DateTimeException;
@@ -30,17 +26,12 @@ import java.time.ZoneId;
 import java.util.List;
 
 import lombok.RequiredArgsConstructor;
-import org.apache.commons.lang3.StringUtils;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Mono;
@@ -142,81 +133,6 @@ public class PullRequestController {
     @GetMapping("/pullrequests/{id}")
     public Mono<PullRequestDto> refreshPullRequest(@PathVariable int id) {
         return pullRequestService.refreshPullRequest(id);
-    }
-
-    /**
-     * Returns comment threads, comment details, and thread status counts for a pull request.
-     * {@code GET /api/pullrequests/{id}/comments}
-     *
-     * @param id Azure DevOps pull request ID
-     * @return comment threads and status counts
-     */
-    @GetMapping("/pullrequests/{id}/comments")
-    public Mono<PullRequestCommentsDto> getPullRequestComments(@PathVariable int id) {
-        return pullRequestService.getPullRequestComments(id);
-    }
-
-    /**
-     * Adds a reply to an existing comment thread, or creates a new thread when threadId is omitted.
-     * {@code POST /api/pullrequests/comments}
-     *
-     * @param request pull request ID, optional thread ID, and comment content
-     * @return a publisher that completes when the comment is created
-     */
-    @PostMapping("/pullrequests/comments")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public Mono<Void> addPullRequestComment(@RequestBody AddPullRequestCommentRequest request) {
-        if (request.pullRequestId() < 1) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "pullRequestId must be positive");
-        }
-        if (request.threadId() != null && request.threadId() < 1) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "threadId must be positive");
-        }
-        if (StringUtils.isBlank(request.content())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "content must not be blank");
-        }
-        return pullRequestService.addPullRequestComment(request)
-                .onErrorMap(IllegalArgumentException.class,
-                            e -> new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage(), e));
-    }
-
-    /**
-     * Updates a pull request comment thread status.
-     * {@code PATCH /api/pullrequests/{pullRequestId}/comments/{threadId}/status}
-     *
-     * @param pullRequestId Azure DevOps pull request ID
-     * @param threadId comment thread ID
-     * @param request requested thread status
-     * @return a publisher that completes when the status is updated
-     */
-    @PatchMapping("/pullrequests/{pullRequestId}/comments/{threadId}/status")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public Mono<Void> updatePullRequestThreadStatus(
-            @PathVariable int pullRequestId,
-            @PathVariable int threadId,
-            @RequestBody UpdatePullRequestCommentStatusRequest request) {
-        if (pullRequestId < 1 || threadId < 1) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST, "pullRequestId and threadId must be positive");
-        }
-        if (request.status() == null) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST, "status must be provided");
-        }
-        return pullRequestService.updatePullRequestThreadStatus(pullRequestId, threadId, request.status());
-    }
-
-    /**
-     * Returns work items linked to a pull request with title, type and state.
-     * Fetched lazily by the frontend when the merge-status popover is opened.
-     * {@code GET /api/pullrequests/{id}/workitems}
-     *
-     * @param id Azure DevOps pull request ID
-     * @return linked work items
-     */
-    @GetMapping("/pullrequests/{id}/workitems")
-    public Mono<List<WorkItemDto>> getWorkItems(@PathVariable int id) {
-        return pullRequestService.getWorkItems(id);
     }
 
     /**

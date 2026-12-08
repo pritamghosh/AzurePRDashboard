@@ -48,13 +48,20 @@ Built with **Spring Boot 4.0.6** (backend) and **React + TypeScript + Material U
 │   │   GET /api/pullrequests/mine/completed                  │  │
 │   │   GET /api/pullrequests/review                          │  │
 │   │   GET /api/dashboard/summary                            │  │
+│   │             PullRequestCommentController                 │  │
+│   │   GET /api/pullrequests/{id}/comments                   │  │
+│   │   POST /api/pullrequests/comments                       │  │
+│   │   PATCH .../comments/{threadId}/status                  │  │
+│   │             PullRequestWorkItemController                │  │
+│   │   GET /api/pullrequests/{id}/workitems                  │  │
 │   └─────────────────────────┬───────────────────────────────┘  │
 │                             │                                   │
 │   ┌─────────────────────────▼───────────────────────────────┐  │
-│   │             PullRequestService                           │  │
+│   │             PullRequest services                         │  │
 │   │   · Resolves current user GUID via profile API          │  │
 │   │   · Fetches PRs created by user                         │  │
 │   │   · Fetches PRs where user is a reviewer                │  │
+│   │   · Comment and linked-work-item services               │  │
 │   │   · Combines counts for summary (parallel Mono.zip)     │  │
 │   └─────────────────────────┬───────────────────────────────┘  │
 │                             │                                   │
@@ -127,9 +134,13 @@ AzureDashboard/
 │   │   │   │       ├── AzurePullRequest.java      ← PR API response model
 │   │   │   │       └── AzurePullRequestResponse.java ← Paginated list wrapper
 │   │   │   ├── service/
-│   │   │   │   └── PullRequestService.java        ← Business logic; maps API → DTOs
+│   │   │   │   ├── PullRequestService.java        ← Pull request business logic
+│   │   │   │   ├── PullRequestCommentService.java ← Comment thread business logic
+│   │   │   │   └── PullRequestWorkItemService.java ← Linked work-item business logic
 │   │   │   ├── controller/
 │   │   │   │   ├── PullRequestController.java     ← Pull request REST endpoints
+│   │   │   │   ├── PullRequestCommentController.java ← Pull request comment endpoints
+│   │   │   │   ├── PullRequestWorkItemController.java ← Linked work-item endpoint
 │   │   │   │   └── UiConfigController.java        ← UI configuration REST endpoint
 │   │   │   └── model/
 │   │   │       ├── PullRequestDto.java            ← Frontend-facing PR payload
@@ -140,7 +151,15 @@ AzureDashboard/
 │   │       ├── application.yml                    ← Safe defaults (committed ✔)
 │   │       └── application-local.yml              ← Your real PAT (gitignored ✔)
 │   └── test/
-│       └── java/.../AzureDashboardApplicationTests.java
+│       └── java/io/github/pritamghosh/azuredashboard/
+│           ├── AzureDashboardApplicationTests.java
+│           ├── controller/
+│           │   ├── PullRequestCommentControllerTest.java  ← @WebMvcTest comment endpoints
+│           │   └── PullRequestWorkItemControllerTest.java ← @WebMvcTest work-item endpoint
+│           └── service/
+│               ├── IdentityServiceTest.java
+│               ├── PullRequestCommentServiceTest.java     ← Mockito comment service tests
+│               └── PullRequestWorkItemServiceTest.java    ← Mockito work-item service tests
 │
 ├── pom.xml                             ← Spring Boot 4.0.6 + frontend-maven-plugin
 ├── .gitignore                          ← Excludes PAT file, node_modules, target/

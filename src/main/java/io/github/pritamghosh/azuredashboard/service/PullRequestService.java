@@ -11,16 +11,12 @@ import io.github.pritamghosh.azuredashboard.client.AzureDevOpsClient;
 import io.github.pritamghosh.azuredashboard.client.AzureDevOpsClient.PolicyEvaluation;
 import io.github.pritamghosh.azuredashboard.client.PullRequestSearchCriteria;
 import io.github.pritamghosh.azuredashboard.client.model.AzurePullRequest;
-import io.github.pritamghosh.azuredashboard.client.model.AzurePullRequestThread;
 import io.github.pritamghosh.azuredashboard.config.AzureDevOpsProperties;
 import io.github.pritamghosh.azuredashboard.config.RepositoryGroupConfig;
 import io.github.pritamghosh.azuredashboard.context.CurrentUserContext;
-import io.github.pritamghosh.azuredashboard.model.AddPullRequestCommentRequest;
 import io.github.pritamghosh.azuredashboard.model.DashboardSummaryDto;
 import io.github.pritamghosh.azuredashboard.model.DashboardSummaryRequest;
 import io.github.pritamghosh.azuredashboard.model.PolicyEvaluationDto;
-import io.github.pritamghosh.azuredashboard.model.PullRequestCommentStatus;
-import io.github.pritamghosh.azuredashboard.model.PullRequestCommentsDto;
 import io.github.pritamghosh.azuredashboard.model.PullRequestDto;
 import io.github.pritamghosh.azuredashboard.model.PullRequestPage;
 import io.github.pritamghosh.azuredashboard.model.PullRequestQuery;
@@ -28,21 +24,16 @@ import io.github.pritamghosh.azuredashboard.model.RepositoryCountDto;
 import io.github.pritamghosh.azuredashboard.model.RepositoryGroupDto;
 import io.github.pritamghosh.azuredashboard.model.RepositoryGroupSummaryDto;
 import io.github.pritamghosh.azuredashboard.model.ReviewerDto;
-import io.github.pritamghosh.azuredashboard.model.WorkItemDto;
 
 import java.time.Instant;
 import java.time.Period;
 import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
-import java.util.function.Predicate;
-import java.util.stream.Collectors;
 
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.collections4.CollectionUtils;
@@ -68,8 +59,6 @@ public class PullRequestService {
     public static final String UNKNOWN = "Unknown";
     /** Azure DevOps status used for active pull requests. */
     public static final String ACTIVE = "active";
-    /** Error message prefix used when a pull request has no repository ID. */
-    public static final String REPOSITORY_ID_IS_MISSING_FOR_PULL_REQUEST = "Repository ID is missing for pull request ";
     private static final String PR_LINK_FORMAT = "https://%s.visualstudio.com/%s/_git/%s/pullrequest/%s";
     private final AzureDevOpsClient client;
     private final AzureDevOpsProperties props;
@@ -184,115 +173,6 @@ public class PullRequestService {
         return userContext.getUserId()
                 .flatMap(userId -> client.getPullRequestById(pullRequestId)
                         .map(pr -> toDto(pr, userId)));
-    }
-
-    /**
-     * Returns comment threads and comment counts for a pull request.
-     *
-     * @param pullRequestId Azure DevOps pull request ID
-     * @return comment threads with their comments and status totals
-     */
-    public Mono<PullRequestCommentsDto> getPullRequestComments(int pullRequestId) {
-        return client.getPullRequestById(pullRequestId)
-                .flatMap(pr -> {
-                    String repositoryId = pr.getRepository() != null ? pr.getRepository().getId() : null;
-                    if (repositoryId == null) {
-                        return Mono.error(new IllegalStateException(
-                                REPOSITORY_ID_IS_MISSING_FOR_PULL_REQUEST + pullRequestId));
-                    }
-                    return client.getPullRequestThreads(repositoryId, pullRequestId)
-                            .map(this::toPullRequestCommentsDto);
-                });
-    }
-
-    /**
-     * Adds a comment to a pull request or replies to an existing comment thread.
-     *
-     * @param request pull request ID, optional thread ID, and comment content
-     * @return a publisher that completes when the comment is created
-     */
-    public Mono<Void> addPullRequestComment(AddPullRequestCommentRequest request) {
-        int pullRequestId = request.pullRequestId();
-        return client.getPullRequestById(pullRequestId)
-                .flatMap(pr -> {
-                    String repositoryId = pr.getRepository() != null ? pr.getRepository().getId() : null;
-                    if (repositoryId == null) {
-                        return Mono.error(new IllegalStateException(
-                                REPOSITORY_ID_IS_MISSING_FOR_PULL_REQUEST + pullRequestId));
-                    }
-                    if (request.threadId() == null) {
-                        return client.createPullRequestComment(repositoryId, pullRequestId, request.content());
-                    }
-                    int threadId = request.threadId();
-                    return client.getPullRequestThreads(repositoryId, pullRequestId)
-                            .flatMap(threads -> {
-                                AzurePullRequestThread targetThread = threads.stream()
-                                        .filter(thread -> thread.getId() == threadId)
-                                        .findFirst()
-                                        .orElseThrow(() -> new IllegalArgumentException(
-                                                "Comment thread " + threadId + " was not found on pull request "
-                                                        + pullRequestId));
-                                if (CollectionUtils.isEmpty(targetThread.getComments())) {
-                                    throw new IllegalArgumentException(
-                                            "Comment thread " + threadId + " has no parent comment");
-                                }
-                                int parentCommentId = targetThread.getComments().stream()
-                                        .filter(comment -> comment.getParentCommentId() == null
-                                                || comment.getParentCommentId() == 0)
-                                        .mapToInt(AzurePullRequestThread.Comment::getId)
-                                        .findFirst()
-                                        .orElseThrow(() -> new IllegalArgumentException(
-                                                "Comment thread " + threadId + " has no parent comment"));
-                                return client.addPullRequestComment(
-                                        repositoryId,
-                                        pullRequestId,
-                                        threadId,
-                                        parentCommentId,
-                                        request.content());
-                            });
-                });
-    }
-
-    /**
-     * Changes the status of a comment thread on a pull request.
-     *
-     * @param pullRequestId Azure DevOps pull request ID
-     * @param threadId      comment thread ID
-     * @param status        new thread status
-     * @return a publisher that completes when the status is updated
-     */
-    public Mono<Void> updatePullRequestThreadStatus(
-            int pullRequestId,
-            int threadId,
-            PullRequestCommentStatus status) {
-        return client.getPullRequestById(pullRequestId)
-                .flatMap(pr -> {
-                    String repositoryId = pr.getRepository() != null ? pr.getRepository().getId() : null;
-                    if (repositoryId == null) {
-                        return Mono.error(new IllegalStateException(
-                                REPOSITORY_ID_IS_MISSING_FOR_PULL_REQUEST + pullRequestId));
-                    }
-                    return client.updatePullRequestThreadStatus(repositoryId, pullRequestId, threadId, status);
-                });
-    }
-
-    /**
-     * Returns work items linked to the given pull request with title, type and state.
-     * The PR is fetched first to obtain the repository ID required by the API.
-     *
-     * @param pullRequestId Azure DevOps pull request ID
-     * @return linked work items
-     */
-    public Mono<List<WorkItemDto>> getWorkItems(int pullRequestId) {
-        return client.getPullRequestById(pullRequestId)
-                .flatMap(pr -> {
-                    String repoId = pr.getRepository() != null ? pr.getRepository().getId() : null;
-                    if (repoId == null) {
-                        return Mono.just(List.<WorkItemDto>of());
-                    }
-                    return client.getWorkItems(repoId, pullRequestId);
-                })
-                .onErrorReturn(List.of());
     }
 
     /**
@@ -483,71 +363,6 @@ public class PullRequestService {
         return targetRefName != null && targetRefName.startsWith(headsPrefix)
                 ? targetRefName.substring(headsPrefix.length())
                 : targetRefName;
-    }
-
-    private PullRequestCommentsDto toPullRequestCommentsDto(List<AzurePullRequestThread> threads) {
-        List<AzurePullRequestThread> explicitCommentThreads = threads.stream()
-                .filter(thread -> !explicitComments(thread).isEmpty())
-                .toList();
-        int totalComments = explicitCommentThreads.size();
-        return new PullRequestCommentsDto(
-                totalComments,
-                countThreads(explicitCommentThreads, ACTIVE),
-                countThreads(explicitCommentThreads, "resolved", "fixed", CLOSED),
-                explicitCommentThreads.stream().map(this::toCommentThreadDto).toList());
-    }
-
-    private List<AzurePullRequestThread.Comment> explicitComments(AzurePullRequestThread thread) {
-        return CollectionUtils.isEmpty(thread.getComments())
-                ? List.of()
-                : thread.getComments().stream()
-                .filter(Predicate.not(AzurePullRequestThread.Comment::isDeleted))
-                .filter(this::isExplicitComment)
-                .toList();
-    }
-
-    private boolean isExplicitComment(AzurePullRequestThread.Comment comment) {
-        return Strings.CI.equals("text", comment.getCommentType());
-    }
-
-    private int countThreads(List<AzurePullRequestThread> threads, String... statuses) {
-        return (int) threads.stream()
-                .filter(thread -> Arrays.stream(statuses)
-                        .anyMatch(status -> Strings.CI.equals(status, thread.getStatus())))
-                .count();
-    }
-
-    private PullRequestCommentsDto.CommentThread toCommentThreadDto(AzurePullRequestThread thread) {
-        List<AzurePullRequestThread.Comment> comments = explicitComments(thread);
-        Set<Integer> commentIds = comments.stream()
-                .map(AzurePullRequestThread.Comment::getId)
-                .collect(Collectors.toSet());
-        List<PullRequestCommentsDto.Comment> rootComments = comments.stream()
-                .filter(comment -> comment.getParentCommentId() == null
-                        || comment.getParentCommentId() == 0
-                        || !commentIds.contains(comment.getParentCommentId()))
-                .map(comment -> toCommentDto(comment, comments))
-                .toList();
-        return new PullRequestCommentsDto.CommentThread(thread.getId(), thread.getStatus(), rootComments);
-    }
-
-    private PullRequestCommentsDto.Comment toCommentDto(
-            AzurePullRequestThread.Comment comment,
-            List<AzurePullRequestThread.Comment> allComments) {
-        String author = Objects.toString(
-                comment.getAuthor() == null ? null : comment.getAuthor().getDisplayName(), UNKNOWN);
-        List<PullRequestCommentsDto.Comment> replies = allComments.stream()
-                .filter(reply -> Objects.equals(reply.getParentCommentId(), comment.getId()))
-                .map(reply -> toCommentDto(reply, allComments))
-                .toList();
-        return new PullRequestCommentsDto.Comment(
-                comment.getId(),
-                comment.getContent(),
-                author,
-                comment.getAuthor() == null ? null : comment.getAuthor().getImageUrl(),
-                comment.getParentCommentId(),
-                comment.isDeleted(),
-                replies);
     }
 
     private PullRequestDto.MergeInfo buildMergeInfo(AzurePullRequest pr, String userId) {

@@ -214,7 +214,9 @@ public class AzureDevOpsClient {
      * @param pullRequestId Azure DevOps pull request ID
      * @return the pull request's comment threads
      */
-    public Mono<List<AzurePullRequestThread>> getPullRequestThreads(String repositoryId, int pullRequestId) {
+    public Mono<List<AzurePullRequestThread>> getCommentThreadsByPullRequestId(
+            String repositoryId,
+            int pullRequestId) {
         return azureClient.get()
                 .uri(uriBuilder -> uriBuilder
                         .path("/{project}/_apis/git/repositories/{repoId}/pullRequests/{prId}/threads")
@@ -238,7 +240,7 @@ public class AzureDevOpsClient {
      * @param content reply text
      * @return a publisher that completes when the reply is created
      */
-    public Mono<Void> addPullRequestComment(
+    public Mono<Void> addReplyToCommentThread(
             String repositoryId,
             int pullRequestId,
             int threadId,
@@ -264,7 +266,10 @@ public class AzureDevOpsClient {
      * @param content comment text
      * @return a publisher that completes when the thread is created
      */
-    public Mono<Void> createPullRequestComment(String repositoryId, int pullRequestId, String content) {
+    public Mono<Void> createCommentThreadOnPullRequest(
+            String repositoryId,
+            int pullRequestId,
+            String content) {
         return azureClient.post()
                 .uri(uriBuilder -> uriBuilder
                         .path("/{project}/_apis/git/repositories/{repoId}/pullRequests/{prId}/threads")
@@ -286,7 +291,7 @@ public class AzureDevOpsClient {
      * @param status new thread status
      * @return a publisher that completes when the status is updated
      */
-    public Mono<Void> updatePullRequestThreadStatus(
+    public Mono<Void> updateCommentThreadStatus(
             String repositoryId,
             int pullRequestId,
             int threadId,
@@ -316,7 +321,7 @@ public class AzureDevOpsClient {
      * @param pullRequestId Azure DevOps pull request ID
      * @return linked work items with their details
      */
-    public Mono<List<WorkItemDto>> getWorkItems(String repositoryId, int pullRequestId) {
+    public Mono<List<WorkItemDto>> getWorkItemsByPullRequestId(String repositoryId, int pullRequestId) {
         return azureClient.get()
                 .uri(uriBuilder -> uriBuilder
                         .path("/{project}/_apis/git/repositories/{repoId}/pullrequests/{prId}/workitems")
