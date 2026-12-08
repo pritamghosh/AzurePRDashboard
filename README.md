@@ -395,6 +395,7 @@ mvn clean verify
 ```
 
 This runs Checkstyle using `checkstyle/checkstyle.xml` and `checkstyle/suppressions.xml`, then packages the application into a self-contained JAR.
+JaCoCo instruments tests and generates the HTML coverage report at `target/site/jacoco/index.html`.
 
 On pushes, CI deploys the Maven artifact after the build, CodeQL analysis, and dependency check all succeed. Pull requests run validation but do not publish artifacts.
 
