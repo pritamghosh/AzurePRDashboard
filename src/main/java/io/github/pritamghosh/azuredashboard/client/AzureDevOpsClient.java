@@ -19,6 +19,7 @@ import io.github.pritamghosh.azuredashboard.model.WorkItemDto;
 import java.net.URI;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -258,15 +259,37 @@ public class AzureDevOpsClient {
     }
 
     /**
+     * Gets a complete pull request comment thread.
+     * API: GET /{project}/_apis/git/repositories/{repoId}/pullRequests/{prId}/threads/{threadId}
+     *
+     * @param repositoryId Azure DevOps repository ID
+     * @param pullRequestId Azure DevOps pull request ID
+     * @param threadId comment thread ID
+     * @return the complete comment thread
+     */
+    public Mono<AzurePullRequestThread> getCommentThreadById(
+            String repositoryId,
+            int pullRequestId,
+            int threadId) {
+        return azureClient.get()
+                .uri(uriBuilder -> uriBuilder
+                        .path("/{project}/_apis/git/repositories/{repoId}/pullRequests/{prId}/threads/{threadId}")
+                        .queryParam(API_VERSION, props.getApiVersion())
+                        .build(props.getProject(), repositoryId, pullRequestId, threadId))
+                .retrieve()
+                .bodyToMono(AzurePullRequestThread.class);
+    }
+
+    /**
      * Creates a new top-level comment thread on a pull request.
      * API: POST /{project}/_apis/git/repositories/{repoId}/pullRequests/{prId}/threads
      *
      * @param repositoryId Azure DevOps repository ID
      * @param pullRequestId Azure DevOps pull request ID
      * @param content comment text
-     * @return a publisher that completes when the thread is created
+     * @return the newly created thread
      */
-    public Mono<Void> createCommentThreadOnPullRequest(
+    public Mono<AzurePullRequestThread> createCommentThreadOnPullRequest(
             String repositoryId,
             int pullRequestId,
             String content) {
@@ -277,8 +300,146 @@ public class AzureDevOpsClient {
                         .build(props.getProject(), repositoryId, pullRequestId))
                 .bodyValue(new CreateThreadRequest(List.of(new CreateCommentRequest(content, 0, 1)), 1))
                 .retrieve()
+                .bodyToMono(AzurePullRequestThread.class);
+    }
+
+    /**
+     * Deletes a comment from a pull request comment thread.
+     * API: DELETE /{project}/_apis/git/repositories/{repoId}/pullRequests/{prId}/threads/{threadId}/comments/{commentId}
+     *
+     * @param repositoryId Azure DevOps repository ID
+     * @param pullRequestId Azure DevOps pull request ID
+     * @param threadId comment thread ID
+     * @param commentId comment ID to delete
+     * @return a publisher that completes when the comment is deleted
+     */
+    public Mono<Void> deleteCommentFromThread(
+            String repositoryId,
+            int pullRequestId,
+            int threadId,
+            int commentId) {
+        return azureClient.delete()
+                .uri(uriBuilder -> uriBuilder
+                        .path("/{project}/_apis/git/repositories/{repoId}/pullRequests/{prId}/threads/{threadId}"
+                                + "/comments/{commentId}")
+                        .queryParam(API_VERSION, props.getApiVersion())
+                        .build(props.getProject(), repositoryId, pullRequestId, threadId, commentId))
+                .retrieve()
                 .toBodilessEntity()
                 .then();
+    }
+
+    /**
+     * Updates a comment in a pull request thread.
+     * API: PATCH /{project}/_apis/git/repositories/{repoId}/pullRequests/{prId}/threads/{threadId}
+     *      /comments/{commentId}
+     *
+     * @param repositoryId Azure DevOps repository ID
+     * @param pullRequestId Azure DevOps pull request ID
+     * @param threadId comment thread ID
+     * @param commentId comment ID to update
+     * @param content updated comment text
+     * @return a publisher that completes when the comment is updated
+     */
+    public Mono<Void> updateCommentInThread(
+            String repositoryId,
+            int pullRequestId,
+            int threadId,
+            int commentId,
+            String content) {
+        return azureClient.patch()
+                .uri(uriBuilder -> uriBuilder
+                        .path("/{project}/_apis/git/repositories/{repoId}/pullRequests/{prId}/threads/{threadId}"
+                                + "/comments/{commentId}")
+                        .queryParam(API_VERSION, props.getApiVersion())
+                        .build(props.getProject(), repositoryId, pullRequestId, threadId, commentId))
+                .bodyValue(new UpdateCommentRequest(content))
+                .retrieve()
+                .toBodilessEntity()
+                .then();
+    }
+
+    /**
+     * Adds a like to a pull request comment.
+     * API: POST /{project}/_apis/git/repositories/{repoId}/pullRequests/{prId}/threads/{threadId}
+     *      /comments/{commentId}/likes
+     *
+     * @param repositoryId Azure DevOps repository ID
+     * @param pullRequestId Azure DevOps pull request ID
+     * @param threadId comment thread ID
+     * @param commentId comment ID
+     * @return a publisher that completes when the like is added
+     */
+    public Mono<Void> addLikeToComment(
+            String repositoryId,
+            int pullRequestId,
+            int threadId,
+            int commentId) {
+        return executeCommentLikeRequest(
+                azureClient::post, repositoryId, pullRequestId, threadId, commentId);
+    }
+
+    /**
+     * Removes the authenticated user's like from a pull request comment.
+     * API: DELETE /{project}/_apis/git/repositories/{repoId}/pullRequests/{prId}/threads/{threadId}
+     *       /comments/{commentId}/likes
+     *
+     * @param repositoryId Azure DevOps repository ID
+     * @param pullRequestId Azure DevOps pull request ID
+     * @param threadId comment thread ID
+     * @param commentId comment ID
+     * @return a publisher that completes when the like is removed
+     */
+    public Mono<Void> removeLikeFromComment(
+            String repositoryId,
+            int pullRequestId,
+            int threadId,
+            int commentId) {
+        return executeCommentLikeRequest(
+                azureClient::delete, repositoryId, pullRequestId, threadId, commentId);
+    }
+
+    private Mono<Void> executeCommentLikeRequest(
+            Supplier<? extends WebClient.RequestHeadersUriSpec<?>> requestMethod,
+            String repositoryId,
+            int pullRequestId,
+            int threadId,
+            int commentId) {
+        return requestMethod.get()
+                .uri(uriBuilder -> uriBuilder
+                        .path("/{project}/_apis/git/repositories/{repoId}/pullRequests/{prId}/threads/{threadId}"
+                                + "/comments/{commentId}/likes")
+                        .queryParam(API_VERSION, props.getPolicyVersion())
+                        .build(props.getProject(), repositoryId, pullRequestId, threadId, commentId))
+                .retrieve()
+                .toBodilessEntity()
+                .then();
+    }
+
+    /**
+     * Gets an individual pull request comment after a like is changed.
+     * API: GET /{project}/_apis/git/repositories/{repoId}/pullRequests/{prId}/threads/{threadId}
+     *      /comments/{commentId}
+     *
+     * @param repositoryId Azure DevOps repository ID
+     * @param pullRequestId Azure DevOps pull request ID
+     * @param threadId comment thread ID
+     * @param commentId comment ID
+     * @return the updated Azure DevOps comment
+     */
+    public Mono<AzurePullRequestThread.Comment> getCommentById(
+            String repositoryId,
+            int pullRequestId,
+            int threadId,
+            int commentId) {
+        return azureClient.get()
+                .uri(uriBuilder -> uriBuilder
+                        .path("/{project}/_apis/git/repositories/{repoId}/pullRequests/{prId}/threads/{threadId}"
+                                + "/comments/{commentId}")
+                        .queryParam(API_VERSION, props.getPolicyVersion())
+                        .build(props.getProject(), repositoryId, pullRequestId, threadId, commentId))
+                .retrieve()
+                .bodyToMono(AzurePullRequestThread.Comment.class);
     }
 
     /**
@@ -473,6 +634,9 @@ public class AzureDevOpsClient {
     }
 
     private record CreateCommentRequest(String content, int parentCommentId, int commentType) {
+    }
+
+    private record UpdateCommentRequest(String content) {
     }
 
     private record CreateThreadRequest(List<CreateCommentRequest> comments, int status) {

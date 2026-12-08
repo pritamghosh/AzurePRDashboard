@@ -346,6 +346,7 @@ public class PullRequestService {
                 .id(pr.getPullRequestId())
                 .title(pr.getTitle())
                 .repositoryName(repo)
+                .repositoryId(pr.getRepository() == null ? null : pr.getRepository().getId())
                 .targetBranch(normalizeTargetBranch(pr.getTargetRefName()))
                 .status(pr.getStatus())
                 .createdDate(pr.getCreationDate())

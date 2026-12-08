@@ -14,7 +14,14 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import PeopleAltIcon from '@mui/icons-material/PeopleAlt';
 import CommentIcon from '@mui/icons-material/Comment';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
-import type { PolicyEvaluation, PullRequest, PullRequestComments, WorkItem } from '../types/PullRequest';
+import type {
+  PolicyEvaluation,
+  PullRequest,
+  PullRequestComment,
+  PullRequestComments,
+  PullRequestCommentThread,
+  WorkItem,
+} from '../types/PullRequest';
 import { fetchPolicyEvaluations, fetchPullRequestComments, fetchWorkItems } from '../api/pullRequestApi';
 import PRMergeStatusBadge from './PRMergeStatusBadge';
 import PullRequestCommentsDrawer, { type CommentStatusFilter } from './PullRequestCommentsDrawer';
@@ -46,6 +53,69 @@ const getCommentChipColor = (
   if (activeThreads === 0) return 'success';
   if (totalComments > 0 && activeThreads / totalComments <= 0.3) return 'warning';
   return 'error';
+};
+
+const patchCommentLike = (
+  comments: PullRequestComment[],
+  updatedComment: PullRequestComment,
+): PullRequestComment[] =>
+  comments.map((comment) => {
+    if (comment.id === updatedComment.id) {
+      return {
+        ...comment,
+        likedByCurrentUser: updatedComment.likedByCurrentUser,
+        likeCount: updatedComment.likeCount,
+      };
+    }
+    return { ...comment, replies: patchCommentLike(comment.replies, updatedComment) };
+  });
+
+const hasVisibleComment = (comments: PullRequestComment[]): boolean =>
+  comments.some((comment) => !comment.deleted || hasVisibleComment(comment.replies));
+
+const threadParentTimestamp = (thread: PullRequestCommentThread): number => {
+  const parentComment = thread.comments.find((comment) =>
+    comment.parentCommentId === null || comment.parentCommentId === 0);
+  if (!parentComment?.publishedDate) return Number.NEGATIVE_INFINITY;
+  const timestamp = Date.parse(parentComment.publishedDate);
+  return Number.isNaN(timestamp) ? Number.NEGATIVE_INFINITY : timestamp;
+};
+
+const isResolvedThread = (thread: PullRequestCommentThread | undefined): boolean =>
+  ['resolved', 'fixed', 'closed'].includes(thread?.status?.toLowerCase() ?? '');
+
+const patchCommentThread = (
+  previous: PullRequestComments,
+  updatedThread: PullRequestCommentThread,
+): PullRequestComments => {
+  const existingThread = previous.threads.find((thread) => thread.id === updatedThread.id);
+  const includeUpdatedThread = hasVisibleComment(updatedThread.comments);
+  const nextThreads = previous.threads.filter((thread) => thread.id !== updatedThread.id);
+  if (includeUpdatedThread) {
+    nextThreads.push(updatedThread);
+  }
+  nextThreads.sort((left, right) => {
+    const leftTimestamp = threadParentTimestamp(left);
+    const rightTimestamp = threadParentTimestamp(right);
+    if (leftTimestamp === rightTimestamp) return 0;
+    if (leftTimestamp === Number.NEGATIVE_INFINITY) return 1;
+    if (rightTimestamp === Number.NEGATIVE_INFINITY) return -1;
+    return rightTimestamp - leftTimestamp;
+  });
+
+  const threadCountDelta = Number(includeUpdatedThread) - Number(Boolean(existingThread));
+  const activeThreadDelta = Number(includeUpdatedThread && updatedThread.status?.toLowerCase() === 'active')
+    - Number(existingThread?.status?.toLowerCase() === 'active');
+  const resolvedThreadDelta = Number(includeUpdatedThread && isResolvedThread(updatedThread))
+    - Number(isResolvedThread(existingThread));
+
+  return {
+    ...previous,
+    totalComments: previous.totalComments + threadCountDelta,
+    activeThreads: previous.activeThreads + activeThreadDelta,
+    resolvedThreads: previous.resolvedThreads + resolvedThreadDelta,
+    threads: nextThreads,
+  };
 };
 
 /**
@@ -298,6 +368,17 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
         loading={commentsLoading}
         error={commentsError}
         onCommentSubmitted={() => setCommentsRefreshKey((key) => key + 1)}
+        onCommentThreadUpdated={(updatedThread) => {
+          setComments((previous) => previous && patchCommentThread(previous, updatedThread));
+        }}
+        onCommentLikeUpdated={(threadId, updatedComment) => {
+          setComments((previous) => previous && ({
+            ...previous,
+            threads: previous.threads.map((thread) => thread.id === threadId
+              ? { ...thread, comments: patchCommentLike(thread.comments, updatedComment) }
+              : thread),
+          }));
+        }}
         onRefreshComments={() => setCommentsRefreshKey((key) => key + 1)}
       />
     </Box>

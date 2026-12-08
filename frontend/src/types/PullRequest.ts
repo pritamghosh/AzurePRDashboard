@@ -62,6 +62,7 @@ export interface PullRequest {
   id: number;
   title: string;
   repositoryName: string;
+  repositoryId: string | null;
   targetBranch: string | null;
   status: string;
   createdDate: string;
@@ -85,9 +86,13 @@ export interface PullRequestComment {
   id: number;
   content: string | null;
   author: string;
+  authorId: string | null;
   authorImageUrl: string | null;
+  publishedDate: string | null;
   parentCommentId: number | null;
   deleted: boolean;
+  likedByCurrentUser: boolean;
+  likeCount: number;
   replies: PullRequestComment[];
 }
 

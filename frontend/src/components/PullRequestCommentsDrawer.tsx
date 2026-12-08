@@ -8,6 +8,11 @@ import {
   Collapse,
   CircularProgress,
   Divider,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
   Drawer,
   FormControl,
   IconButton,
@@ -19,11 +24,14 @@ import {
   Select,
   Stack,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import ChecklistIcon from '@mui/icons-material/Checklist';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import FormatBoldIcon from '@mui/icons-material/FormatBold';
 import FormatItalicIcon from '@mui/icons-material/FormatItalic';
@@ -33,17 +41,29 @@ import ForumOutlinedIcon from '@mui/icons-material/ForumOutlined';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import ReplayIcon from '@mui/icons-material/Replay';
 import SendIcon from '@mui/icons-material/Send';
+import ThumbUpIcon from '@mui/icons-material/ThumbUp';
+import ThumbUpOutlinedIcon from '@mui/icons-material/ThumbUpOutlined';
 import {
   addPullRequestComment,
+  deletePullRequestComment,
   fetchCurrentUser,
   fetchIdentityById,
+  likePullRequestComment,
   searchIdentities,
+  unlikePullRequestComment,
+  updatePullRequestComment,
   updatePullRequestThreadStatus,
 } from '../api/pullRequestApi';
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import type { Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import type { IdentityInfo, PullRequest, PullRequestComment, PullRequestComments } from '../types/PullRequest';
+import type {
+  IdentityInfo,
+  PullRequest,
+  PullRequestComment,
+  PullRequestComments,
+  PullRequestCommentThread,
+} from '../types/PullRequest';
 
 export type CommentStatusFilter = 'all' | 'active' | 'resolved';
 const STATUS_FILTERS = new Set<CommentStatusFilter>(['all', 'active', 'resolved']);
@@ -67,11 +87,13 @@ interface PullRequestCommentsDrawerProps {
   open: boolean;
   initialStatusFilter: CommentStatusFilter;
   onClose: () => void;
-  pullRequest: Pick<PullRequest, 'id' | 'title' | 'repositoryName' | 'targetBranch' | 'url'>;
+  pullRequest: Pick<PullRequest, 'id' | 'title' | 'repositoryId' | 'repositoryName' | 'targetBranch' | 'url'>;
   comments: PullRequestComments | null;
   loading: boolean;
   error: boolean;
   onCommentSubmitted: () => void;
+  onCommentThreadUpdated: (updatedThread: PullRequestCommentThread) => void;
+  onCommentLikeUpdated: (threadId: number, updatedComment: PullRequestComment) => void;
   onRefreshComments: () => void;
 }
 
@@ -813,6 +835,34 @@ const normalizeStatus = (status: string | null): string | null => {
   return normalized === 'fixed' || normalized === 'closed' ? 'resolved' : normalized;
 };
 
+const formatShortRelativeTime = (publishedDate: string | null): string | null => {
+  if (!publishedDate) return null;
+  const timestamp = Date.parse(publishedDate);
+  if (Number.isNaN(timestamp)) return null;
+
+  const elapsedSeconds = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
+  if (elapsedSeconds < 60) return 'now';
+  if (elapsedSeconds < 3600) return `${Math.floor(elapsedSeconds / 60)}m ago`;
+  if (elapsedSeconds < 86400) return `${Math.floor(elapsedSeconds / 3600)}h ago`;
+  if (elapsedSeconds < 604800) return `${Math.floor(elapsedSeconds / 86400)}d ago`;
+  if (elapsedSeconds < 2592000) return `${Math.floor(elapsedSeconds / 604800)}w ago`;
+  if (elapsedSeconds < 31536000) return `${Math.floor(elapsedSeconds / 2592000)}mo ago`;
+  return `${Math.floor(elapsedSeconds / 31536000)}y ago`;
+};
+
+const CommentTimestamp: React.FC<{ publishedDate: string | null }> = ({ publishedDate }) => {
+  const relativeTime = formatShortRelativeTime(publishedDate);
+  if (!relativeTime || !publishedDate) return null;
+
+  return (
+    <Tooltip title={new Date(publishedDate).toLocaleString()}>
+      <Typography component="span" variant="caption" color="text.secondary">
+        {relativeTime}
+      </Typography>
+    </Tooltip>
+  );
+};
+
 const filterCommentTree = (
   comment: PullRequestComment,
   authorFilter: string,
@@ -1023,7 +1073,17 @@ const MarkdownContent: React.FC<{ content: string | null }> = ({ content }) => {
 };
 
 const PullRequestCommentsDrawer: React.FC<PullRequestCommentsDrawerProps> = ({
-  open, initialStatusFilter, onClose, pullRequest, comments, loading, error, onCommentSubmitted, onRefreshComments,
+  open,
+  initialStatusFilter,
+  onClose,
+  pullRequest,
+  comments,
+  loading,
+  error,
+  onCommentSubmitted,
+  onCommentThreadUpdated,
+  onCommentLikeUpdated,
+  onRefreshComments,
 }) => {
   const [statusFilter, setStatusFilter] = useState<CommentStatusFilter>(initialStatusFilter);
   const [authorFilter, setAuthorFilter] = useState('all');
@@ -1037,11 +1097,41 @@ const PullRequestCommentsDrawer: React.FC<PullRequestCommentsDrawerProps> = ({
   const [newCommentDraft, setNewCommentDraft] = useState('');
   const [newCommentError, setNewCommentError] = useState('');
   const [creatingComment, setCreatingComment] = useState(false);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [deletingCommentIds, setDeletingCommentIds] = useState<Set<string>>(() => new Set());
+  const [likingCommentIds, setLikingCommentIds] = useState<Set<string>>(() => new Set());
+  const [commentActionErrors, setCommentActionErrors] = useState<Record<string, string>>({});
+  const [commentToDelete, setCommentToDelete] = useState<{ threadId: number; commentId: number } | null>(null);
+  const [editingComment, setEditingComment] = useState<{ threadId: number; commentId: number } | null>(null);
+  const [editCommentDraft, setEditCommentDraft] = useState('');
+  const [editCommentError, setEditCommentError] = useState('');
+  const [updatingCommentKeys, setUpdatingCommentKeys] = useState<Set<string>>(() => new Set());
+  const commentActionKey = (threadId: number, commentId: number): string => `${threadId}:${commentId}`;
   useEffect(() => {
     if (open) {
       setStatusFilter(initialStatusFilter);
     }
   }, [open, initialStatusFilter]);
+
+  useEffect(() => {
+    setCommentActionErrors({});
+    setEditCommentError('');
+  }, [comments, loading, open]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    let active = true;
+    fetchCurrentUserId()
+      .then((id) => {
+        if (active) setCurrentUserId(id);
+      })
+      .catch((userError: unknown) => {
+        console.warn('Failed to load the current user for comment actions', userError);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open]);
 
   const authors = useMemo(() => collectAuthors(comments), [comments]);
   const repositoryUrl = /\/pullrequest\/\d+\/?$/i.test(pullRequest.url)
@@ -1080,9 +1170,9 @@ const PullRequestCommentsDrawer: React.FC<PullRequestCommentsDrawerProps> = ({
     setReplyErrors((previous) => ({ ...previous, [threadId]: '' }));
     setSubmittingThreadIds((previous) => new Set(previous).add(threadId));
     try {
-      await addPullRequestComment({ pullRequestId: pullRequest.id, threadId, content });
+      const updatedThread = await addPullRequestComment({ pullRequestId: pullRequest.id, threadId, content });
       setReplyDrafts((previous) => ({ ...previous, [threadId]: '' }));
-      onCommentSubmitted();
+      onCommentThreadUpdated(updatedThread);
     } catch (submitError) {
       const message = submitError instanceof Error ? submitError.message : 'Could not send the reply.';
       setReplyErrors((previous) => ({ ...previous, [threadId]: `Could not send reply: ${message}` }));
@@ -1122,16 +1212,232 @@ const PullRequestCommentsDrawer: React.FC<PullRequestCommentsDrawerProps> = ({
     setNewCommentError('');
     setCreatingComment(true);
     try {
-      await addPullRequestComment({ pullRequestId: pullRequest.id, content });
+      const updatedThread = await addPullRequestComment({ pullRequestId: pullRequest.id, content });
       setNewCommentDraft('');
       setNewCommentOpen(false);
-      onCommentSubmitted();
+      onCommentThreadUpdated(updatedThread);
     } catch (submitError) {
       const message = submitError instanceof Error ? submitError.message : 'Could not create the comment.';
       setNewCommentError(`Could not create comment: ${message}`);
     } finally {
       setCreatingComment(false);
     }
+  };
+
+  const isMyComment = (comment: PullRequestComment): boolean =>
+    !!currentUserId && comment.authorId?.toLowerCase() === currentUserId.toLowerCase();
+
+  const startEditingComment = (
+    comment: PullRequestComment,
+    threadId: number,
+    isThreadParent = false,
+  ) => {
+    setEditingComment({ threadId, commentId: comment.id });
+    setEditCommentDraft(comment.content ?? '');
+    setEditCommentError('');
+    if (isThreadParent) {
+      setCollapsedCommentIds((previous) => {
+        if (!previous.has(comment.id)) return previous;
+        const next = new Set(previous);
+        next.delete(comment.id);
+        return next;
+      });
+    }
+  };
+
+  const cancelEditingComment = () => {
+    setEditingComment(null);
+    setEditCommentDraft('');
+    setEditCommentError('');
+  };
+
+  const updateEditedComment = async () => {
+    const target = editingComment;
+    const content = editCommentDraft.trim();
+    if (!target || !content) return;
+
+    const actionKey = commentActionKey(target.threadId, target.commentId);
+    if (updatingCommentKeys.has(actionKey)) return;
+    setEditCommentError('');
+    setUpdatingCommentKeys((previous) => new Set(previous).add(actionKey));
+    try {
+      const updatedThread = await updatePullRequestComment(
+        pullRequest.id, target.threadId, target.commentId, content);
+      onCommentThreadUpdated(updatedThread);
+      cancelEditingComment();
+    } catch (updateError) {
+      const message = updateError instanceof Error ? updateError.message : 'Could not update the comment.';
+      setEditCommentError(`Could not update comment: ${message}`);
+    } finally {
+      setUpdatingCommentKeys((previous) => {
+        const next = new Set(previous);
+        next.delete(actionKey);
+        return next;
+      });
+    }
+  };
+
+  const deleteComment = async (threadId: number, commentId: number) => {
+    const actionKey = commentActionKey(threadId, commentId);
+    if (deletingCommentIds.has(actionKey)) return;
+
+    setCommentActionErrors((previous) => ({ ...previous, [actionKey]: '' }));
+    setDeletingCommentIds((previous) => new Set(previous).add(actionKey));
+    try {
+      const updatedThread = await deletePullRequestComment(pullRequest.id, threadId, commentId);
+      setCommentToDelete(null);
+      onCommentThreadUpdated(updatedThread);
+    } catch (deleteError) {
+      const message = deleteError instanceof Error ? deleteError.message : 'Could not delete the comment.';
+      setCommentActionErrors((previous) => ({ ...previous, [actionKey]: `Could not delete comment: ${message}` }));
+    } finally {
+      setDeletingCommentIds((previous) => {
+        const next = new Set(previous);
+        next.delete(actionKey);
+        return next;
+      });
+    }
+  };
+
+  const toggleCommentLike = async (comment: PullRequestComment, threadId: number) => {
+    const actionKey = commentActionKey(threadId, comment.id);
+    if (likingCommentIds.has(actionKey)) return;
+    if (!pullRequest.repositoryId) {
+      setCommentActionErrors((previous) => ({
+        ...previous,
+        [actionKey]: 'Could not update like: Repository ID is unavailable.',
+      }));
+      return;
+    }
+
+    setCommentActionErrors((previous) => ({ ...previous, [actionKey]: '' }));
+    setLikingCommentIds((previous) => new Set(previous).add(actionKey));
+    try {
+      let updatedComment: PullRequestComment;
+      if (comment.likedByCurrentUser) {
+        updatedComment = await unlikePullRequestComment(
+          pullRequest.id, pullRequest.repositoryId, threadId, comment.id);
+      } else {
+        updatedComment = await likePullRequestComment(
+          pullRequest.id, pullRequest.repositoryId, threadId, comment.id);
+      }
+      onCommentLikeUpdated(threadId, updatedComment);
+    } catch (likeError) {
+      const message = likeError instanceof Error ? likeError.message : 'Could not update the like.';
+      setCommentActionErrors((previous) => ({ ...previous, [actionKey]: `Could not update like: ${message}` }));
+    } finally {
+      setLikingCommentIds((previous) => {
+        const next = new Set(previous);
+        next.delete(actionKey);
+        return next;
+      });
+    }
+  };
+
+  const renderCommentActions = (
+    comment: PullRequestComment,
+    threadId: number,
+    isThreadParent = false,
+  ): React.ReactNode => {
+    if (comment.deleted) return null;
+    const actionKey = commentActionKey(threadId, comment.id);
+    const deleting = deletingCommentIds.has(actionKey);
+    const liking = likingCommentIds.has(actionKey);
+    const editing = editingComment !== null
+      && editingComment.threadId === threadId
+      && editingComment.commentId === comment.id;
+    const liked = comment.likedByCurrentUser;
+    if (editing) return null;
+    return (
+      <Stack direction="row" spacing={0.25} alignItems="center" flexShrink={0}>
+        <Tooltip title={liked ? 'Unlike' : 'Like'}>
+          <span>
+            <IconButton
+              size="small"
+              aria-label={`${liked ? 'Unlike' : 'Like'} comment; ${comment.likeCount} likes`}
+              disabled={liking}
+              onClick={() => { void toggleCommentLike(comment, threadId); }}
+              sx={{ color: liked ? '#e6ac00' : 'primary.main' }}
+            >
+              {liking
+                ? <CircularProgress size={16} color="inherit" />
+                : liked
+                  ? <ThumbUpIcon fontSize="small" />
+                  : <ThumbUpOutlinedIcon fontSize="small" />}
+              <Typography component="span" variant="caption" sx={{ ml: 0.5 }}>
+                {comment.likeCount}
+              </Typography>
+            </IconButton>
+          </span>
+        </Tooltip>
+        {isMyComment(comment) && (
+          <>
+            <Tooltip title="Edit">
+              <span>
+                <IconButton
+                  size="small"
+                  aria-label="Edit comment"
+                  disabled={deleting || liking}
+                  onClick={() => startEditingComment(comment, threadId, isThreadParent)}
+                >
+                  <EditOutlinedIcon fontSize="small" />
+                </IconButton>
+              </span>
+            </Tooltip>
+            <Tooltip title="Delete">
+              <span>
+                <IconButton
+                  size="small"
+                  color="error"
+                  aria-label="Delete comment"
+                  disabled={deleting}
+                  onClick={() => {
+                    setCommentActionErrors((previous) => ({ ...previous, [actionKey]: '' }));
+                    setCommentToDelete({ threadId, commentId: comment.id });
+                  }}
+                >
+                  {deleting ? <CircularProgress size={16} /> : <DeleteOutlineIcon fontSize="small" />}
+                </IconButton>
+              </span>
+            </Tooltip>
+          </>
+        )}
+      </Stack>
+    );
+  };
+
+  const renderCommentActionError = (threadId: number, commentId: number): React.ReactNode => {
+    const errorMessage = commentActionErrors[commentActionKey(threadId, commentId)];
+    return errorMessage
+      ? <Alert severity="error" sx={{ mt: 1 }}>{errorMessage}</Alert>
+      : null
+  };
+
+  const renderCommentContent = (comment: PullRequestComment, threadId: number): React.ReactNode => {
+    if (comment.deleted) return null;
+    const actionKey = commentActionKey(threadId, comment.id);
+    if (editingComment !== null
+      && editingComment.threadId === threadId
+      && editingComment.commentId === comment.id) {
+      return (
+        <Box sx={{ mt: 1 }}>
+          <CommentComposer
+            label="Edit comment"
+            submitLabel="Update"
+            value={editCommentDraft}
+            onChange={(value) => {
+              setEditCommentDraft(value);
+              if (editCommentError) setEditCommentError('');
+            }}
+            onCancel={cancelEditingComment}
+            onSubmit={updateEditedComment}
+            submitting={updatingCommentKeys.has(actionKey)}
+            error={editCommentError}
+          />
+        </Box>
+      );
+    }
+    return <MarkdownContent content={comment.content} />;
   };
 
   const renderReply = (comment: PullRequestComment, threadId: number, depth = 0): React.ReactNode => (
@@ -1147,33 +1453,51 @@ const PullRequestCommentsDrawer: React.FC<PullRequestCommentsDrawerProps> = ({
       }}
     >
       <Box display="flex" alignItems="flex-start" gap={1}>
-        <Avatar
-          src={comment.authorImageUrl || undefined}
-          alt={comment.author}
-          sx={{ width: 28, height: 28, flexShrink: 0, fontSize: 12 }}
-        >
-          {comment.author.trim().charAt(0).toUpperCase() || '?'}
-        </Avatar>
+        {!comment.deleted && (
+          <Avatar
+            src={comment.authorImageUrl || undefined}
+            alt={comment.author}
+            sx={{ width: 28, height: 28, flexShrink: 0, fontSize: 12 }}
+          >
+            {comment.author.trim().charAt(0).toUpperCase() || '?'}
+          </Avatar>
+        )}
         <Box minWidth={0} flex={1}>
-          <Typography variant="subtitle2" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>
-            {comment.author}
-          </Typography>
-          {pullRequest.url ? (
-            <Link
-              href={buildDiscussionUrl(pullRequest.url, threadId)}
-              target="_blank"
-              rel="noopener noreferrer"
-              variant="caption"
-              underline="hover"
-            >
-              Reply #{comment.id}
-            </Link>
+          {comment.deleted ? (
+            <Stack direction="row" spacing={1} alignItems="center">
+              <Typography variant="subtitle2" fontWeight={700} color="text.secondary">
+                Comment deleted
+              </Typography>
+              <CommentTimestamp publishedDate={comment.publishedDate} />
+            </Stack>
           ) : (
-            <Typography variant="caption" color="text.secondary">Reply #{comment.id}</Typography>
+            <>
+              <Typography variant="subtitle2" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>
+                {comment.author}
+              </Typography>
+              <Stack direction="row" spacing={1} alignItems="center">
+                {pullRequest.url ? (
+                  <Link
+                    href={buildDiscussionUrl(pullRequest.url, threadId)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    variant="caption"
+                    underline="hover"
+                  >
+                    Reply #{comment.id}
+                  </Link>
+                ) : (
+                  <Typography variant="caption" color="text.secondary">Reply #{comment.id}</Typography>
+                )}
+                <CommentTimestamp publishedDate={comment.publishedDate} />
+              </Stack>
+            </>
           )}
-          <MarkdownContent content={comment.content} />
+          {renderCommentActionError(threadId, comment.id)}
+          {renderCommentContent(comment, threadId)}
           {comment.replies.map((reply) => renderReply(reply, threadId, depth + 1))}
         </Box>
+        {renderCommentActions(comment, threadId)}
       </Box>
     </Paper>
   );
@@ -1371,44 +1695,57 @@ const PullRequestCommentsDrawer: React.FC<PullRequestCommentsDrawerProps> = ({
                 }}
               >
                 <Box display="flex" alignItems="center" gap={1}>
-                  <Avatar
-                    src={comment.authorImageUrl || undefined}
-                    alt={comment.author}
-                    sx={{
-                      width: 34,
-                      height: 34,
-                      fontSize: 14,
-                      bgcolor: resolved ? '#d9f0df' : '#ffedcc',
-                      color: resolved ? '#216e39' : '#945600',
-                    }}
-                  >
-                    {comment.author.trim().charAt(0).toUpperCase() || '?'}
-                  </Avatar>
+                  {!comment.deleted && (
+                    <Avatar
+                      src={comment.authorImageUrl || undefined}
+                      alt={comment.author}
+                      sx={{
+                        width: 34,
+                        height: 34,
+                        fontSize: 14,
+                        bgcolor: resolved ? '#d9f0df' : '#ffedcc',
+                        color: resolved ? '#216e39' : '#945600',
+                      }}
+                    >
+                      {comment.author.trim().charAt(0).toUpperCase() || '?'}
+                    </Avatar>
+                  )}
                   <Box minWidth={0} flex={1}>
-                    <Typography variant="subtitle2" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>
-                      {comment.author}
-                    </Typography>
-                    <Stack direction="row" spacing={0.5} alignItems="center">
-                      {pullRequest.url ? (
-                        <Link
-                          href={buildDiscussionUrl(pullRequest.url, threadId)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          variant="caption"
-                          underline="hover"
-                        >
-                          Comment #{comment.id}
-                        </Link>
-                      ) : (
-                        <Typography variant="caption" color="text.secondary">
-                          Comment #{comment.id}
+                    {!comment.deleted && (
+                      <>
+                        <Typography variant="subtitle2" fontWeight={700} sx={{ overflowWrap: 'anywhere' }}>
+                          {comment.author}
                         </Typography>
-                      )}
-                      <Typography variant="caption" color="text.secondary">
-                        · Thread #{threadId}
-                      </Typography>
-                    </Stack>
+                        <Stack direction="row" spacing={0.5} alignItems="center">
+                          {pullRequest.url ? (
+                            <Link
+                              href={buildDiscussionUrl(pullRequest.url, threadId)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              variant="caption"
+                              underline="hover"
+                            >
+                              Comment #{comment.id}
+                            </Link>
+                          ) : (
+                            <Typography variant="caption" color="text.secondary">
+                              Comment #{comment.id}
+                            </Typography>
+                          )}
+                          <CommentTimestamp publishedDate={comment.publishedDate} />
+                        </Stack>
+                      </>
+                    )}
+                    {comment.deleted && (
+                      <Stack direction="row" spacing={1} alignItems="center">
+                        <Typography variant="subtitle2" color="text.secondary" fontWeight={700}>
+                          Comment deleted
+                        </Typography>
+                        <CommentTimestamp publishedDate={comment.publishedDate} />
+                      </Stack>
+                    )}
                   </Box>
+                  {renderCommentActions(comment, threadId, true)}
                   <Chip
                     label={resolved ? 'Resolved' : 'Active'}
                     size="small"
@@ -1437,7 +1774,8 @@ const PullRequestCommentsDrawer: React.FC<PullRequestCommentsDrawerProps> = ({
                   {threadStatusErrors[threadId] && (
                     <Alert severity="error" sx={{ mb: 1 }}>{threadStatusErrors[threadId]}</Alert>
                   )}
-                  <MarkdownContent content={comment.content} />
+                  {renderCommentActionError(threadId, comment.id)}
+                  {renderCommentContent(comment, threadId)}
                   {comment.replies.map((reply) => renderReply(reply, threadId))}
                   <Box sx={{ mt: 1.5, pt: 1.5, borderTop: '1px solid', borderColor: 'grey.200' }}>
                     <CommentComposer
@@ -1480,6 +1818,53 @@ const PullRequestCommentsDrawer: React.FC<PullRequestCommentsDrawerProps> = ({
           })}
         </Box>
       </Box>
+      <Dialog
+        open={commentToDelete !== null}
+        onClose={() => {
+          if (!commentToDelete
+            || !deletingCommentIds.has(commentActionKey(commentToDelete.threadId, commentToDelete.commentId))) {
+            setCommentToDelete(null);
+          }
+        }}
+        aria-labelledby="delete-comment-dialog-title"
+        aria-describedby="delete-comment-dialog-description"
+      >
+        <DialogTitle id="delete-comment-dialog-title">Delete comment?</DialogTitle>
+        <DialogContent>
+          <DialogContentText id="delete-comment-dialog-description">
+            This will permanently delete this comment or reply from the pull request.
+          </DialogContentText>
+          {commentToDelete && renderCommentActionError(commentToDelete.threadId, commentToDelete.commentId)}
+        </DialogContent>
+        <DialogActions>
+          <Button
+            onClick={() => setCommentToDelete(null)}
+            disabled={commentToDelete !== null
+              && deletingCommentIds.has(commentActionKey(commentToDelete.threadId, commentToDelete.commentId))}
+          >
+            Cancel
+          </Button>
+          <Button
+            color="error"
+            variant="contained"
+            disabled={commentToDelete === null
+              || deletingCommentIds.has(commentActionKey(commentToDelete.threadId, commentToDelete.commentId))}
+            startIcon={
+              commentToDelete !== null
+                && deletingCommentIds.has(commentActionKey(commentToDelete.threadId, commentToDelete.commentId))
+                ? <CircularProgress size={16} color="inherit" />
+                : <DeleteOutlineIcon />
+            }
+            onClick={() => {
+              if (commentToDelete) {
+                void deleteComment(commentToDelete.threadId, commentToDelete.commentId);
+              }
+            }}
+          >
+            Delete
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Drawer>
   );
 };

@@ -7,6 +7,7 @@
 
 package io.github.pritamghosh.azuredashboard.client.model;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -40,9 +41,11 @@ public class AzurePullRequestThread {
     public static class Comment {
         private int id;
         private Integer parentCommentId;
+        private Instant publishedDate;
         private String commentType;
         private String content;
         private AzurePullRequest.Identity author;
+        private List<AzurePullRequest.Identity> usersLiked;
         @JsonProperty("isDeleted")
         private boolean deleted;
     }

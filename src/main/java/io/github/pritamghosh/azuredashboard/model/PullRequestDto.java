@@ -17,6 +17,7 @@ import lombok.Builder;
  * @param id             Azure DevOps pull request ID
  * @param title          pull request title
  * @param repositoryName repository display name
+ * @param repositoryId   Azure DevOps repository ID
  * @param targetBranch   target branch name
  * @param status         pull request status
  * @param createdDate    creation timestamp
@@ -32,6 +33,7 @@ public record PullRequestDto(
         int id,
         String title,
         String repositoryName,
+        String repositoryId,
         String targetBranch,
         String status,
         String createdDate,

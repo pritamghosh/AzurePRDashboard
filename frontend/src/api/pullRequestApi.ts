@@ -1,5 +1,5 @@
 import axios from 'axios';
-import type { AddPullRequestCommentRequest, DashboardSummary, DashboardSummarySelection, IdentityInfo, PolicyEvaluation, PullRequest, PullRequestComments, PullRequestPage, RepositoryGroupSummary, UiConfig, UserInfo, WorkItem } from '../types/PullRequest';
+import type { AddPullRequestCommentRequest, DashboardSummary, DashboardSummarySelection, IdentityInfo, PolicyEvaluation, PullRequest, PullRequestComment, PullRequestComments, PullRequestCommentThread, PullRequestPage, RepositoryGroupSummary, UiConfig, UserInfo, WorkItem } from '../types/PullRequest';
 
 /**
  * Axios instance pointing to the Spring Boot backend.
@@ -40,8 +40,10 @@ export const fetchPullRequestComments = (id: number): Promise<PullRequestComment
   api.get<PullRequestComments>(`/api/pullrequests/${id}/comments`).then((res) => res.data);
 
 /** Adds a reply to an existing pull request comment thread. */
-export const addPullRequestComment = (request: AddPullRequestCommentRequest): Promise<void> =>
-  api.post<void>('/api/pullrequests/comments', request).then(() => undefined);
+export const addPullRequestComment = (
+  request: AddPullRequestCommentRequest,
+): Promise<PullRequestCommentThread> =>
+  api.post<PullRequestCommentThread>('/api/pullrequests/comments', request).then((res) => res.data);
 
 /** Updates an existing pull request comment thread status. */
 export const updatePullRequestThreadStatus = (
@@ -53,6 +55,53 @@ export const updatePullRequestThreadStatus = (
     `/api/pullrequests/${pullRequestId}/comments/${threadId}/status`,
     { status },
   ).then(() => undefined);
+
+/** Deletes a comment or reply written by the authenticated user. */
+export const deletePullRequestComment = (
+  pullRequestId: number,
+  threadId: number,
+  commentId: number,
+): Promise<PullRequestCommentThread> =>
+  api.delete<PullRequestCommentThread>(
+    `/api/pullrequests/${pullRequestId}/comments/${threadId}/${commentId}`,
+  ).then((res) => res.data);
+
+/** Updates a comment or reply and returns its updated thread. */
+export const updatePullRequestComment = (
+  pullRequestId: number,
+  threadId: number,
+  commentId: number,
+  content: string,
+): Promise<PullRequestCommentThread> =>
+  api.patch<PullRequestCommentThread>(
+    `/api/pullrequests/${pullRequestId}/comments/${threadId}/${commentId}`,
+    { content },
+  ).then((res) => res.data);
+
+/** Likes a pull request comment as the authenticated user. */
+export const likePullRequestComment = (
+  pullRequestId: number,
+  repositoryId: string,
+  threadId: number,
+  commentId: number,
+): Promise<PullRequestComment> =>
+  api.put<PullRequestComment>(
+    `/api/pullrequests/${pullRequestId}/comments/${threadId}/${commentId}/like`,
+    null,
+    { params: { repositoryId } },
+  ).then((res) => res.data);
+
+/** Removes the authenticated user's like from a pull request comment. */
+export const unlikePullRequestComment = (
+  pullRequestId: number,
+  repositoryId: string,
+  threadId: number,
+  commentId: number,
+): Promise<PullRequestComment> =>
+  api.delete<PullRequestComment>(
+    `/api/pullrequests/${pullRequestId}/comments/${threadId}/${commentId}/like`,
+    { params: { repositoryId } },
+  ).then((res) => res.data);
 
 /** Returns work items linked to a PR — fetched lazily when the merge-status popover opens. */
 export const fetchWorkItems = (id: number): Promise<WorkItem[]> =>
