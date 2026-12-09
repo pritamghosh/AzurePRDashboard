@@ -50,7 +50,7 @@ jobs:
       - uses: SonarSource/sonarqube-auth-action@57f93c73fe9a63077e3c52c9c222286ec0466070
         id: auth
 
-      - name: Build Backend
+      - name: Maven Build
         run: mvn clean verify sonar:sonar
 
 
