@@ -25,11 +25,12 @@
         <node.version>v22.14.0</node.version>
         <npm.version>10.9.2</npm.version>
         <frontend-maven-plugin.version>1.15.1</frontend-maven-plugin.version>
+        <jacoco-maven-plugin.version>0.8.14</jacoco-maven-plugin.version>
         <sonar.organization>pritamghosh</sonar.organization>
         <sonar.projectKey>pritamghosh_AzurePRDashboard</sonar.projectKey>
-<!--        <sonar.coverage.exclusions>**/*</sonar.coverage.exclusions>-->
         <github.repo>pritamghosh/AzurePRDashboard</github.repo>
         <github.url>https://github.com/${github.repo}</github.url>
+        <skipUI>false</skipUI>
     </properties>
 
     <url>${github.url}</url>
@@ -140,6 +141,26 @@
                 </configuration>
             </plugin>
             <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>${jacoco-maven-plugin.version}</version>
+                <executions>
+                    <execution>
+                        <id>prepare-agent</id>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>report</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-checkstyle-plugin</artifactId>
                 <version>3.6.0</version>
@@ -183,6 +204,7 @@
                 <artifactId>frontend-maven-plugin</artifactId>
                 <version>${frontend-maven-plugin.version}</version>
                 <configuration>
+                    <skip>${skipUI}</skip>
                     <workingDirectory>frontend</workingDirectory>
                     <installDirectory>target</installDirectory>
                 </configuration>
