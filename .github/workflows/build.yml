@@ -51,7 +51,7 @@ jobs:
         id: auth
 
       - name: Build Backend
-        run: mvn clean package sonar:sonar
+        run: mvn clean verify sonar:sonar
 
 
       - name: Upload JAR Artifacts

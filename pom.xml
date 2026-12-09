@@ -28,9 +28,9 @@
         <jacoco-maven-plugin.version>0.8.14</jacoco-maven-plugin.version>
         <sonar.organization>pritamghosh</sonar.organization>
         <sonar.projectKey>pritamghosh_AzurePRDashboard</sonar.projectKey>
-<!--        <sonar.coverage.exclusions>**/*</sonar.coverage.exclusions>-->
         <github.repo>pritamghosh/AzurePRDashboard</github.repo>
         <github.url>https://github.com/${github.repo}</github.url>
+        <skipUI>false</skipUI>
     </properties>
 
     <url>${github.url}</url>
@@ -204,6 +204,7 @@
                 <artifactId>frontend-maven-plugin</artifactId>
                 <version>${frontend-maven-plugin.version}</version>
                 <configuration>
+                    <skip>${skipUI}</skip>
                     <workingDirectory>frontend</workingDirectory>
                     <installDirectory>target</installDirectory>
                 </configuration>
