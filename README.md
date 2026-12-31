@@ -395,10 +395,9 @@ mvn clean verify
 ```
 
 This runs Checkstyle using `checkstyle/checkstyle.xml` and `checkstyle/suppressions.xml`, then packages the application into a self-contained JAR.
+JaCoCo instruments tests and generates the HTML coverage report at `target/site/jacoco/index.html`.
 
-On pushes, CI deploys the Maven artifact after the build, CodeQL analysis, and dependency check all succeed. Pull requests run validation but do not publish artifacts.
-
-The CI SonarQube scan excludes all source files from coverage metrics; other static analysis remains enabled.
+On pushes, CI deploys the Maven artifact after the build, CodeQL analysis, and dependency check all succeed. Pull requests run validation but do not publish artifacts. The CI build runs `verify` before SonarQube analysis so JaCoCo's XML report is generated and imported from `target/site/jacoco/jacoco.xml`.
 
 ---
 
