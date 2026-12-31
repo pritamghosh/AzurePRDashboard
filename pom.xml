@@ -29,6 +29,7 @@
         <mockwebserver.version>4.12.0</mockwebserver.version>
         <sonar.organization>pritamghosh</sonar.organization>
         <sonar.projectKey>pritamghosh_AzurePRDashboard</sonar.projectKey>
+        <sonar.coverage.exclusions>**/io/github/pritamghosh/azuredashboard/client/model/**</sonar.coverage.exclusions>
         <github.repo>pritamghosh/AzurePRDashboard</github.repo>
         <github.url>https://github.com/${github.repo}</github.url>
         <skipUI>false</skipUI>
