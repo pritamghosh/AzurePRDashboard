@@ -26,6 +26,7 @@
         <npm.version>10.9.2</npm.version>
         <frontend-maven-plugin.version>1.15.1</frontend-maven-plugin.version>
         <jacoco-maven-plugin.version>0.8.14</jacoco-maven-plugin.version>
+        <mockwebserver.version>4.12.0</mockwebserver.version>
         <sonar.organization>pritamghosh</sonar.organization>
         <sonar.projectKey>pritamghosh_AzurePRDashboard</sonar.projectKey>
         <github.repo>pritamghosh/AzurePRDashboard</github.repo>
@@ -113,6 +114,12 @@
         <dependency>
             <groupId>io.projectreactor</groupId>
             <artifactId>reactor-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.squareup.okhttp3</groupId>
+            <artifactId>mockwebserver</artifactId>
+            <version>${mockwebserver.version}</version>
             <scope>test</scope>
         </dependency>
     </dependencies>
