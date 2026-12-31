@@ -144,12 +144,15 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
   // Controlled popover anchor — shared by status badge, AC icon, and link icon
   const [popoverAnchor, setPopoverAnchor] = useState<HTMLElement | null>(null);
   const [commentsRefreshKey, setCommentsRefreshKey] = useState(0);
+  const [linkedDataRefreshKey, setLinkedDataRefreshKey] = useState(0);
   const [commentsDrawerOpen, setCommentsDrawerOpen] = useState(false);
 
   // ── Eager fetch on mount ────────────────────────────────────────────────
   useEffect(() => {
     let alive = true;
 
+    setWorkItems(null);
+    setPolicies(null);
     setWorkItemsLoading(true);
     fetchWorkItems(pr.id)
       .then((items) => { if (alive) setWorkItems(items); })
@@ -161,7 +164,7 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
       .catch(() => { if (alive) setPolicies([]); });
 
     return () => { alive = false; };
-  }, [pr.id]);
+  }, [pr.id, linkedDataRefreshKey]);
 
   useEffect(() => {
     let alive = true;
@@ -205,6 +208,7 @@ const PRInfoCell: React.FC<PRInfoCellProps> = ({
   };
   const handleRefresh = () => {
     setCommentsRefreshKey((key) => key + 1);
+    setLinkedDataRefreshKey((key) => key + 1);
     onRefresh?.();
   };
 

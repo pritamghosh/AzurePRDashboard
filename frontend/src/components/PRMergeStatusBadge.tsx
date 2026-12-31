@@ -151,8 +151,10 @@ const PRMergeStatusBadge: React.FC<PRMergeStatusBadgeProps> = ({
 
   const handleRefresh = (e: React.MouseEvent) => {
     e.stopPropagation();
-    setWorkItems(null);
-    setPolicies(null);
+    if (!isControlled) {
+      setWorkItems(null);
+      setPolicies(null);
+    }
     onRefresh?.();
   };
 
