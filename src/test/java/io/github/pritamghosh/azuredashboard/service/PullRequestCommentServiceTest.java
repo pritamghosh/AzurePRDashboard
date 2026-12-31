@@ -148,8 +148,8 @@ class PullRequestCommentServiceTest {
         }
 
         @Test
-        @DisplayName("Should sort parent comments and replies newest first")
-        void testGetCommentsByPullRequestIdWithTimestamps_SortsNewestFirst() {
+        @DisplayName("Should sort parent comments and replies oldest first")
+        void testGetCommentsByPullRequestIdWithTimestamps_SortsCommentsOldestFirst() {
             AzurePullRequestThread.Comment olderRoot =
                     commentAt(200, null, "Older root", "2026-12-01T10:00:00Z");
             AzurePullRequestThread.Comment newerRoot =
@@ -175,10 +175,10 @@ class PullRequestCommentServiceTest {
                         List<PullRequestCommentsDto.Comment> rootComments = result.threads().get(1).comments();
                         assertThat(rootComments)
                                 .extracting(PullRequestCommentsDto.Comment::id)
-                                .containsExactly(202, 200);
-                        assertThat(rootComments.get(1).replies())
+                                .containsExactly(200, 202);
+                        assertThat(rootComments.getFirst().replies())
                                 .extracting(PullRequestCommentsDto.Comment::id)
-                                .containsExactly(203, 204);
+                                .containsExactly(204, 203);
                     })
                     .verifyComplete();
         }
